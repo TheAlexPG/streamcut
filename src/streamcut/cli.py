@@ -1,0 +1,223 @@
+"""Command line: one command per stage, plus `run` for the whole pipeline."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sys
+import time
+from pathlib import Path
+
+from . import analyze, signals, tracks, transcribe, vault, visual
+from .config import STREAMS_DIR, Settings, StreamDir, fmt_time
+from .llm import LLMError
+
+STAGES = ["tracks", "transcribe", "signals", "visual", "analyze", "notes"]
+OUTPUTS = {"tracks": "tracks.json", "transcribe": "transcript.json", "signals": "signals.json",
+           "visual": "visual.json", "analyze": "analysis.json"}
+
+
+def resolve_stream(settings: Settings, ref: str) -> StreamDir:
+    direct = Path(ref)
+    if (direct / "data" / "stream.json").exists():
+        return StreamDir(direct)
+    root = settings.vault / STREAMS_DIR
+    matches = [p for p in sorted(root.iterdir()) if ref.lower() in p.name.lower()] if root.is_dir() else []
+    matches = [p for p in matches if (p / "data" / "stream.json").exists()]
+    if len(matches) == 1:
+        return StreamDir(matches[0])
+    if not matches:
+        raise SystemExit(f"Стрім «{ref}» не знайдено в {root}")
+    raise SystemExit("Підходить кілька стрімів, уточни:\n" + "\n".join(f"  {p.name}" for p in matches))
+
+
+def stage(name: str, stream: StreamDir, settings: Settings, args) -> None:
+    started = time.time()
+    if name == "tracks":
+        result = tracks.analyse(stream)
+        summary = "; ".join(result["notes"])
+    elif name == "transcribe":
+        result = transcribe.transcribe(stream, settings, prompt=getattr(args, "prompt", None))
+        words = sum(len(s["words"]) for s in result["segments"])
+        summary = f"{len(result['segments'])} фраз, {words} слів ({result['device']})"
+    elif name == "signals":
+        result = signals.build(stream)
+        chat = f"{result['chat_messages']} повідомлень" + ("" if result["chat_usable"] else " (замало, не враховую)")
+        summary = f"{len(result['peaks'])} сплесків; чат: {chat}"
+    elif name == "visual":
+        result = visual.describe(stream, settings, vault.known_entities(settings.vault),
+                                 step=getattr(args, "step", None) or visual.STEP)
+        failed = sum(1 for f in result["frames"] if f.get("error"))
+        summary = f"{len(result['frames'])} кадрів" + (f", не описано {failed}" if failed else "")
+    elif name == "analyze":
+        result = analyze.analyse(stream, settings, vault.profile_text(settings.vault),
+                                 vault.known_entities(settings.vault), budget=getattr(args, "budget", None))
+        summary = (f"{len(result['chapters'])} глав, {len(result['moments'])} моментів, {len(result['ideas'])} ідей, "
+                   f"{len(result['entities'])} сутностей" + (f"; відкинуто {len(result['rejected'])}" if result["rejected"] else ""))
+    elif name == "notes":
+        vault.write_stream_notes(stream, settings.vault)
+        summary = str(stream.note)
+    else:
+        raise SystemExit(f"невідомий етап {name}")
+    print(f"[{name}] {summary} — {time.time() - started:.0f} с")
+
+
+def cmd_new(args, settings: Settings) -> None:
+    source = Path(args.source).resolve()
+    if not source.exists():
+        raise SystemExit(f"Файл не знайдено: {source}")
+    date = args.date or dt.date.fromtimestamp(source.stat().st_mtime).isoformat()
+    title = args.title or source.stem
+    target = StreamDir(Path(args.dir) if args.dir else settings.vault / STREAMS_DIR / vault.safe_name(f"{date} {title}"))
+    record = tracks.register(target, source, {"title": title, "date": date, "channel": args.channel, "game": args.game})
+    print(f"Створено: {target.path}\n{fmt_time(record['duration'])}, звукових доріжок: {record['audio_tracks']}")
+
+
+def cmd_record(args, settings: Settings) -> None:
+    from . import record
+
+    stream = record.record(settings, args.channel, args.minutes, args.title)
+    meta = stream.read("stream.json")
+    print(f"Записано: {stream.path}")
+    print(f"{fmt_time(meta['duration'])}, «{meta['title']}», гра: {meta.get('game') or 'невідома'}")
+    print(f"Далі: streamcut run \"{stream.path.name}\"")
+
+
+def cmd_run(args, settings: Settings) -> None:
+    stream = resolve_stream(settings, args.stream)
+    first = STAGES.index(args.since) if args.since else 0
+    for name in STAGES[first:]:
+        if name == "visual" and args.no_visual:
+            continue
+        output = OUTPUTS.get(name)
+        if output and stream.has(output) and not args.force and not args.since:
+            print(f"[{name}] вже є, пропускаю (--force щоб переробити)")
+            continue
+        stage(name, stream, settings, args)
+    report = vault.sync(settings.vault)
+    print(f"[sync] у базі: {len(report['in_base'])}, окремо: {len(report['standalone'])}")
+
+
+def cmd_stage(args, settings: Settings) -> None:
+    stage(args.command, resolve_stream(settings, args.stream), settings, args)
+
+
+def cmd_tracks(args, settings: Settings) -> None:
+    stream = resolve_stream(settings, args.stream)
+    if args.set:
+        pairs = {}
+        for item in args.set:
+            role, _, value = item.partition("=")
+            pairs[role] = None if value in ("", "none", "-") else int(value)
+        result = tracks.override(stream, pairs)
+    elif stream.has("tracks.json") and not args.force:
+        result = stream.read("tracks.json")
+    else:
+        result = tracks.analyse(stream)
+    for t in result["tracks"]:
+        print(f"  доріжка {t['index']}: {t.get('title') or '—'} | рівень {t['level_db']} дБ | мова {t['speech_share']:.0%} "
+              f"| контраст мови {t['speech_contrast_db']} дБ | тиша {t['silent_share']:.0%}")
+    print(f"  ролі ({result['decided_by']}): {result['roles']}")
+    for note in result["notes"]:
+        print(f"  {note}")
+
+
+def cmd_base(args, settings: Settings) -> None:
+    stream = resolve_stream(settings, args.stream)
+    if not stream.note.exists():
+        raise SystemExit("У цього стріму ще немає нотатки: спочатку `streamcut run`.")
+    vault.set_in_base(stream, args.state == "on")
+    cmd_sync(args, settings)
+
+
+def cmd_sync(args, settings: Settings) -> None:
+    report = vault.sync(settings.vault)
+    print(f"Стрімів: {report['streams']}. У базі: {', '.join(report['in_base']) or 'жодного'}. "
+          f"Окремо: {', '.join(report['standalone']) or 'жодного'}.")
+    print(f"Сутностей у базі: {report['entities']}" + (f"; нові нотатки: {', '.join(report['created'])}" if report["created"] else ""))
+
+
+def cmd_find(args, settings: Settings) -> None:
+    only = resolve_stream(settings, args.stream) if args.stream else None
+    hits = vault.find(settings.vault, args.query, only, include_standalone=args.all)
+    if args.json:
+        print(json.dumps(hits, ensure_ascii=False, indent=1))
+        return
+    if not hits:
+        print("Нічого не знайдено." + ("" if only or args.all else " Шукаю лише у стрімах із бази; --all шукає в усіх."))
+    for h in hits[: args.limit]:
+        print(f"{h['stream']} | {fmt_time(h['start'])}–{fmt_time(h['end'])} | {h['kind']}"
+              + (f" {h['id']}" if h["id"] else "") + f" | оцінка {h['score']} | {h['text']}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    for out in (sys.stdout, sys.stderr):
+        out.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(prog="streamcut", description="Розбір стрімів у карту для монтажу")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("new", help="зареєструвати запис як новий стрім")
+    p.add_argument("source")
+    p.add_argument("--title")
+    p.add_argument("--date")
+    p.add_argument("--channel")
+    p.add_argument("--game")
+    p.add_argument("--dir", help="готова тека стріму (інакше створюється у сховищі)")
+    p.set_defaults(func=cmd_new)
+
+    p = sub.add_parser("record", help="записати прямий ефір Twitch разом із чатом")
+    p.add_argument("channel")
+    p.add_argument("--minutes", type=float, default=15)
+    p.add_argument("--title")
+    p.set_defaults(func=cmd_record)
+
+    p = sub.add_parser("run", help="пройти всі етапи розбору")
+    p.add_argument("stream")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--since", choices=STAGES, help="переробити з цього етапу й далі")
+    p.add_argument("--no-visual", action="store_true")
+    p.add_argument("--step", type=float, help="крок між кадрами, с")
+    p.add_argument("--budget", type=int, help="розмір частини журналу для моделі, символів")
+    p.add_argument("--prompt", help="підказка для розпізнавання: імена, назви, сленг")
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("tracks", help="показати або задати ролі звукових доріжок")
+    p.add_argument("stream")
+    p.add_argument("--set", nargs="+", metavar="роль=N", help="speech=1 mix=0 game=2")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_tracks)
+
+    for name in STAGES[1:]:
+        p = sub.add_parser(name, help=f"лише етап {name}")
+        p.add_argument("stream")
+        p.add_argument("--step", type=float)
+        p.add_argument("--budget", type=int)
+        p.add_argument("--prompt")
+        p.set_defaults(func=cmd_stage)
+
+    p = sub.add_parser("base", help="додати стрім у загальну базу або прибрати")
+    p.add_argument("stream")
+    p.add_argument("state", choices=["on", "off"])
+    p.set_defaults(func=cmd_base)
+
+    p = sub.add_parser("sync", help="перебудувати зв'язки бази за галками")
+    p.set_defaults(func=cmd_sync)
+
+    p = sub.add_parser("find", help="знайти відрізки за запитом (персонаж, тема, слово)")
+    p.add_argument("query")
+    p.add_argument("--stream")
+    p.add_argument("--all", action="store_true", help="шукати і в стрімах поза базою")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--limit", type=int, default=30)
+    p.set_defaults(func=cmd_find)
+
+    args = parser.parse_args(argv)
+    settings = Settings.load()
+    try:
+        args.func(args, settings)
+    except (LLMError, RuntimeError, ValueError) as exc:
+        raise SystemExit(f"Помилка: {exc}")
+
+
+if __name__ == "__main__":
+    main()

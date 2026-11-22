@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# heavy media stays out of git; the notes and the JSON map are kept
+vault/**/data/*.ts
+vault/**/data/*.mp4
+vault/**/data/*.mkv
+vault/**/data/audio/
+vault/**/data/frames/
+
+# Obsidian's per-machine window state
+vault/.obsidian/workspace*.json
+vault/.trash/

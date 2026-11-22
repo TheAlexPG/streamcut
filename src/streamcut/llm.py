@@ -1,0 +1,116 @@
+"""Client for the local OpenAI-compatible model server (Unsloth Studio / llama.cpp)."""
+from __future__ import annotations
+
+import base64
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from .config import Settings
+
+RETRIES = 3
+RETRY_WAIT = 10.0  # seconds, multiplied by the attempt number
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+def image_part(path: Path) -> dict:
+    data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}
+
+
+def extract_json(text: str) -> Any:
+    """Pull the JSON value out of a model reply (tolerates code fences and stray prose)."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.S)
+    if fenced:
+        text = fenced.group(1).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
+    if not starts:
+        raise LLMError(f"no JSON in model reply: {text[:200]!r}")
+    start = min(starts)
+    end = max(text.rfind("}"), text.rfind("]"))
+    try:
+        return json.loads(text[start:end + 1])
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"model reply is not valid JSON ({exc}): {text[start:start + 200]!r}") from exc
+
+
+class LLM:
+    def __init__(self, settings: Settings):
+        self.url = settings.llm_url
+        self.key = settings.llm_key
+
+    def _request(self, method: str, path: str, payload: dict | None = None, timeout: float = 900) -> Any:
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = urllib.request.Request(
+            f"{self.url}{path}", data=body, method=method,
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
+        )
+        # the server sits in front of a model process that restarts when its settings change;
+        # a 5xx during that window is worth waiting out, a 4xx is our mistake and is not
+        for attempt in range(RETRIES + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    raw = response.read().decode("utf-8", errors="replace").strip()
+                return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:500]
+                if exc.code < 500 or attempt == RETRIES:
+                    raise LLMError(f"{method} {path} -> HTTP {exc.code}: {detail}") from exc
+            except urllib.error.URLError as exc:
+                raise LLMError(f"model server unreachable at {self.url}: {exc.reason}") from exc
+            time.sleep(RETRY_WAIT * (attempt + 1))
+        raise AssertionError("unreachable")
+
+    def status(self) -> dict:
+        return self._request("GET", "/status", timeout=30)
+
+    def ensure_loaded(self, model: str) -> dict:
+        """Make `model` the one being served (the server keeps one big model at a time)."""
+        status = self.status()
+        if model not in (status.get("loaded") or []):
+            self._request("POST", "/load", {"model_path": model, "use_saved_settings": True}, timeout=1800)
+            status = self.status()
+            if model not in (status.get("loaded") or []):
+                raise LLMError(f"server did not load {model}")
+        return {"context": status.get("context_length"), "vision": status.get("is_vision"),
+                "slots": status.get("parallel_slots") or 1}
+
+    def chat(self, model: str, messages: list[dict], *, effort: str = "low", max_tokens: int = 4096,
+             temperature: float = 0.3) -> str:
+        reply = self._request("POST", "/chat/completions", {
+            "model": model, "messages": messages, "max_tokens": max_tokens,
+            "temperature": temperature, "reasoning_effort": effort, "stream": False,
+        })
+        try:
+            choice = reply["choices"][0]
+        except (KeyError, IndexError) as exc:
+            raise LLMError(f"unexpected reply shape: {str(reply)[:300]}") from exc
+        content = choice["message"].get("content") or ""
+        if not content.strip():
+            raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}); "
+                           "the answer may not have fit into max_tokens")
+        return content
+
+    def chat_json(self, model: str, messages: list[dict], **options) -> Any:
+        """Ask for JSON; if the reply does not parse, show the model its reply and ask once more."""
+        text = self.chat(model, messages, **options)
+        try:
+            return extract_json(text)
+        except LLMError:
+            retry = messages + [
+                {"role": "assistant", "content": text},
+                {"role": "user", "content": "Це не валідний JSON. Поверни ту саму відповідь одним валідним JSON-об'єктом, без пояснень."},
+            ]
+            return extract_json(self.chat(model, retry, **options))

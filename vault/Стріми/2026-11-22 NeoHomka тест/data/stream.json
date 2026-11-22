@@ -1,0 +1,15 @@
+{
+ "schema_version": 1,
+ "title": "GTA 6 (тестовий фрагмент)",
+ "date": "2026-11-22",
+ "channel": "neohomka",
+ "game": "Grand Theft Auto VI",
+ "source": "data/source.mp4",
+ "duration": 961.356333,
+ "video": {
+  "width": 1920,
+  "height": 1080,
+  "fps": 60.0
+ },
+ "audio_tracks": 1
+}

@@ -1,0 +1,30 @@
+{
+ "schema_version": 1,
+ "tracks": [
+  {
+   "index": 0,
+   "level_db": -33.7,
+   "silent_share": 0.031,
+   "speech_share": 0.259,
+   "speech_contrast_db": 4.1,
+   "sum_fit": null,
+   "title": "SoundHandler",
+   "codec": "aac",
+   "channels": 2
+  }
+ ],
+ "similarity": [
+  [
+   1.0
+  ]
+ ],
+ "roles": {
+  "speech": 0,
+  "mix": 0,
+  "game": null
+ },
+ "decided_by": "auto",
+ "notes": [
+  "Одна робоча доріжка (0): голос змішаний з рештою звуку, окремого мікрофона немає."
+ ]
+}

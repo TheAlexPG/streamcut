@@ -1,0 +1,786 @@
+{
+ "schema_version": 1,
+ "bin_seconds": 10.0,
+ "chat_lag_seconds": 10.0,
+ "chat_messages": 10,
+ "chat_usable": false,
+ "bins": [
+  {
+   "t": 0.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 10.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 20.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 30.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 40.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 50.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 60.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 70.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 80.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 90.0,
+   "loud_db": -36.0,
+   "loud_z": -2.14,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 100.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 110.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 120.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 130.0,
+   "loud_db": -35.3,
+   "loud_z": -1.99,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 140.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 150.0,
+   "loud_db": -23.5,
+   "loud_z": 0.46,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 160.0,
+   "loud_db": -23.6,
+   "loud_z": 0.44,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 170.0,
+   "loud_db": -23.6,
+   "loud_z": 0.44,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 180.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 190.0,
+   "loud_db": -24.9,
+   "loud_z": 0.17,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 200.0,
+   "loud_db": -34.7,
+   "loud_z": -1.87,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 210.0,
+   "loud_db": -23.7,
+   "loud_z": 0.43,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 220.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 230.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 3
+  },
+  {
+   "t": 240.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 250.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 260.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 270.0,
+   "loud_db": -37.1,
+   "loud_z": -2.38,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 280.0,
+   "loud_db": -24.2,
+   "loud_z": 0.32,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 290.0,
+   "loud_db": -23.6,
+   "loud_z": 0.44,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 300.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 310.0,
+   "loud_db": -23.2,
+   "loud_z": 0.53,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 320.0,
+   "loud_db": -23.8,
+   "loud_z": 0.39,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 330.0,
+   "loud_db": -23.0,
+   "loud_z": 0.57,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 340.0,
+   "loud_db": -23.8,
+   "loud_z": 0.4,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 350.0,
+   "loud_db": -34.4,
+   "loud_z": -1.81,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 360.0,
+   "loud_db": -39.0,
+   "loud_z": -2.75,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 370.0,
+   "loud_db": -24.5,
+   "loud_z": 0.25,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 380.0,
+   "loud_db": -27.1,
+   "loud_z": -0.3,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 390.0,
+   "loud_db": -34.2,
+   "loud_z": -1.76,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 400.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 410.0,
+   "loud_db": -23.6,
+   "loud_z": 0.45,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 420.0,
+   "loud_db": -22.2,
+   "loud_z": 0.73,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 430.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 440.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 450.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 460.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 470.0,
+   "loud_db": -21.3,
+   "loud_z": 0.92,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 480.0,
+   "loud_db": -23.6,
+   "loud_z": 0.44,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 490.0,
+   "loud_db": -23.8,
+   "loud_z": 0.39,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 500.0,
+   "loud_db": -24.9,
+   "loud_z": 0.17,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 510.0,
+   "loud_db": -22.8,
+   "loud_z": 0.6,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 520.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 530.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 540.0,
+   "loud_db": -23.8,
+   "loud_z": 0.4,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 550.0,
+   "loud_db": -24.1,
+   "loud_z": 0.34,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 560.0,
+   "loud_db": -22.3,
+   "loud_z": 0.71,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 570.0,
+   "loud_db": -23.1,
+   "loud_z": 0.54,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 580.0,
+   "loud_db": -22.5,
+   "loud_z": 0.66,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 590.0,
+   "loud_db": -23.9,
+   "loud_z": 0.37,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 600.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 610.0,
+   "loud_db": -23.4,
+   "loud_z": 0.48,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 620.0,
+   "loud_db": -24.0,
+   "loud_z": 0.37,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 630.0,
+   "loud_db": -23.5,
+   "loud_z": 0.45,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 640.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 650.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 1,
+   "chat_z": 0.0,
+   "emotes": 1
+  },
+  {
+   "t": 660.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 670.0,
+   "loud_db": -22.2,
+   "loud_z": 0.72,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 680.0,
+   "loud_db": -25.3,
+   "loud_z": 0.08,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 690.0,
+   "loud_db": -22.9,
+   "loud_z": 0.58,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 700.0,
+   "loud_db": -23.7,
+   "loud_z": 0.43,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 710.0,
+   "loud_db": -23.3,
+   "loud_z": 0.5,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 720.0,
+   "loud_db": -22.9,
+   "loud_z": 0.59,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 730.0,
+   "loud_db": -24.6,
+   "loud_z": 0.22,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 740.0,
+   "loud_db": -21.7,
+   "loud_z": 0.84,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 750.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 760.0,
+   "loud_db": -23.6,
+   "loud_z": 0.44,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 770.0,
+   "loud_db": -23.8,
+   "loud_z": 0.4,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 780.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 790.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 800.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 810.0,
+   "loud_db": -36.7,
+   "loud_z": -2.28,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 820.0,
+   "loud_db": -23.8,
+   "loud_z": 0.39,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 830.0,
+   "loud_db": -24.8,
+   "loud_z": 0.19,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 840.0,
+   "loud_db": -22.6,
+   "loud_z": 0.64,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 850.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 860.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 870.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 880.0,
+   "loud_db": -36.2,
+   "loud_z": -2.19,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 890.0,
+   "loud_db": -22.9,
+   "loud_z": 0.58,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 900.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 910.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 920.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 930.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 940.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 950.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  },
+  {
+   "t": 960.0,
+   "loud_db": null,
+   "loud_z": 0.0,
+   "chat": 0,
+   "chat_z": 0.0,
+   "emotes": 0
+  }
+ ],
+ "peaks": []
+}

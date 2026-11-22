@@ -1,0 +1,27 @@
+[project]
+name = "streamcut"
+version = "0.1.0"
+description = "Decompose stream recordings into a queryable map (chapters, moments, entities) for an editing agent"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "faster-whisper>=1.1",
+    # newest releases that still ship Windows builds (later ones are Linux-only)
+    "nvidia-cublas-cu12>=12.8,<=12.9.2.10; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9.8,<=9.9.0.52; sys_platform == 'win32'",
+    "numpy",
+    "pyyaml",
+    "streamlink",
+]
+
+[project.scripts]
+streamcut = "streamcut.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/streamcut"]
+
+[dependency-groups]
+dev = ["pytest"]
