@@ -14,3 +14,7 @@ vault/**/data/frames/
 # Obsidian's per-machine window state
 vault/.obsidian/workspace*.json
 vault/.trash/
+
+# clip projects are rebuilt from the map; finished clips are media
+work/
+vault/**/Кліпи/*.mp4

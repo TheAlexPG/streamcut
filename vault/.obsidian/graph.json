@@ -1,0 +1,114 @@
+{
+  "collapse-filter": true,
+  "search": "",
+  "showTags": false,
+  "showAttachments": false,
+  "hideUnresolved": false,
+  "showOrphans": true,
+  "collapse-color-groups": false,
+  "colorGroups": [
+    {
+      "query": "file:\"Стрімер\"",
+      "color": {
+        "a": 1,
+        "rgb": 16777215
+      }
+    },
+    {
+      "query": "[тип:розділ]",
+      "color": {
+        "a": 1,
+        "rgb": 11384253
+      }
+    },
+    {
+      "query": "path:\"Моменти\"",
+      "color": {
+        "a": 1,
+        "rgb": 16739179
+      }
+    },
+    {
+      "query": "path:\"Кліпи\"",
+      "color": {
+        "a": 1,
+        "rgb": 16749099
+      }
+    },
+    {
+      "query": "path:\"Стріми\"",
+      "color": {
+        "a": 1,
+        "rgb": 16766011
+      }
+    },
+    {
+      "query": "path:\"Персонажі\"",
+      "color": {
+        "a": 1,
+        "rgb": 11638780
+      }
+    },
+    {
+      "query": "path:\"Місця\"",
+      "color": {
+        "a": 1,
+        "rgb": 16755021
+      }
+    },
+    {
+      "query": "path:\"Місії\"",
+      "color": {
+        "a": 1,
+        "rgb": 2148759
+      }
+    },
+    {
+      "query": "path:\"Ігри\"",
+      "color": {
+        "a": 1,
+        "rgb": 5090295
+      }
+    },
+    {
+      "query": "path:\"Глядачі\"",
+      "color": {
+        "a": 1,
+        "rgb": 6937468
+      }
+    },
+    {
+      "query": "path:\"Люди\"",
+      "color": {
+        "a": 1,
+        "rgb": 15754645
+      }
+    },
+    {
+      "query": "path:\"Теми\"",
+      "color": {
+        "a": 1,
+        "rgb": 3918299
+      }
+    },
+    {
+      "query": "path:\"Приколи\"",
+      "color": {
+        "a": 1,
+        "rgb": 12643189
+      }
+    }
+  ],
+  "collapse-display": true,
+  "showArrow": false,
+  "textFadeMultiplier": 0,
+  "nodeSizeMultiplier": 1,
+  "lineSizeMultiplier": 1,
+  "collapse-forces": true,
+  "centerStrength": 0.518713248970312,
+  "repelStrength": 10,
+  "linkStrength": 1,
+  "linkDistance": 250,
+  "scale": 0.7132754587595499,
+  "close": false
+}

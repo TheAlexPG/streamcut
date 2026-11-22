@@ -45,18 +45,19 @@ def stage(name: str, stream: StreamDir, settings: Settings, args) -> None:
         chat = f"{result['chat_messages']} повідомлень" + ("" if result["chat_usable"] else " (замало, не враховую)")
         summary = f"{len(result['peaks'])} сплесків; чат: {chat}"
     elif name == "visual":
-        result = visual.describe(stream, settings, vault.known_entities(settings.vault),
+        result = visual.describe(stream, settings, vault.known_entities(settings.vault, stream.read("stream.json").get("game")),
                                  step=getattr(args, "step", None) or visual.STEP)
         failed = sum(1 for f in result["frames"] if f.get("error"))
         summary = f"{len(result['frames'])} кадрів" + (f", не описано {failed}" if failed else "")
     elif name == "analyze":
         result = analyze.analyse(stream, settings, vault.profile_text(settings.vault),
-                                 vault.known_entities(settings.vault), budget=getattr(args, "budget", None))
+                                 vault.known_entities(settings.vault, stream.read("stream.json").get("game")),
+                                 budget=getattr(args, "budget", None))
         summary = (f"{len(result['chapters'])} глав, {len(result['moments'])} моментів, {len(result['ideas'])} ідей, "
                    f"{len(result['entities'])} сутностей" + (f"; відкинуто {len(result['rejected'])}" if result["rejected"] else ""))
     elif name == "notes":
         vault.write_stream_notes(stream, settings.vault)
-        summary = str(stream.note)
+        summary = stream.note.name
     else:
         raise SystemExit(f"невідомий етап {name}")
     print(f"[{name}] {summary} — {time.time() - started:.0f} с")
@@ -81,6 +82,44 @@ def cmd_record(args, settings: Settings) -> None:
     print(f"Записано: {stream.path}")
     print(f"{fmt_time(meta['duration'])}, «{meta['title']}», гра: {meta.get('game') or 'невідома'}")
     print(f"Далі: streamcut run \"{stream.path.name}\"")
+
+
+def cmd_fetch(args, settings: Settings) -> None:
+    from . import fetch
+
+    stream = fetch.fetch(settings, args.video, args.title)
+    meta = stream.read("stream.json")
+    chat = len(stream.read("chat.json")) if stream.has("chat.json") else None
+    print(f"Завантажено: {stream.path.name}")
+    print(f"{fmt_time(meta['duration'])}, «{meta['title']}», гра: {meta.get('game') or 'невідома'}, "
+          f"чат: {'немає' if chat is None else f'{chat} повідомлень'}")
+    print(f"Далі: streamcut run \"{stream.path.name}\"")
+
+
+def cmd_clip(args, settings: Settings) -> None:
+    from . import clip
+
+    stream = resolve_stream(settings, args.stream)
+    info = clip.prepare(stream, settings, args.moment, Path.cwd(), title=args.title, fps=args.fps,
+                        review=not args.no_review)
+    print(f"Проект кліпу: {info['project']}")
+    print(f"{info['moment']} «{info['moment_title']}», {info['duration']:.1f} с, слів у субтитрах: {len(info['words'])}")
+    review = info["caption_review"] or {}
+    if review.get("error"):
+        print(f"Вичитку субтитрів пропущено: {review['error']}")
+    for text in review.get("hidden", []):
+        print(f"  сховано як нерозбірливе: «{text}»")
+    for text in review.get("fixed", []):
+        print(f"  виправлено: {text}")
+    if info["doubtful_words"]:
+        print("Сумнівні слова (перевір у clip.json / index.html): " + ", ".join(info["doubtful_words"]))
+    if not info["layout"]["cam"]:
+        print("Вебку не задано в Стрімер.md (властивість `вебка`), тому кліп без неї: лише гра.")
+    if args.no_render:
+        return
+    started = time.time()
+    target = clip.render(stream, info["project"], quality=args.quality)
+    print(f"Готово за {time.time() - started:.0f} с: {target}")
 
 
 def cmd_run(args, settings: Settings) -> None:
@@ -130,6 +169,18 @@ def cmd_base(args, settings: Settings) -> None:
     cmd_sync(args, settings)
 
 
+def cmd_title(args, settings: Settings) -> None:
+    stream = resolve_stream(settings, args.stream)
+    meta = stream.read("stream.json")
+    if args.text:
+        meta["headline"] = args.text.strip()
+    else:
+        meta.pop("headline", None)  # back to the name the model wrote
+    stream.write("stream.json", meta)
+    vault.sync(settings.vault)
+    print(f"Назва стріму: {vault.headline(stream)}")
+
+
 def cmd_sync(args, settings: Settings) -> None:
     report = vault.sync(settings.vault)
     print(f"Стрімів: {report['streams']}. У базі: {', '.join(report['in_base']) or 'жодного'}. "
@@ -171,6 +222,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--title")
     p.set_defaults(func=cmd_record)
 
+    p = sub.add_parser("fetch", help="завантажити завершений запис Twitch разом із чатом")
+    p.add_argument("video", help="посилання на запис або його номер")
+    p.add_argument("--title")
+    p.set_defaults(func=cmd_fetch)
+
     p = sub.add_parser("run", help="пройти всі етапи розбору")
     p.add_argument("stream")
     p.add_argument("--force", action="store_true")
@@ -195,10 +251,25 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--prompt")
         p.set_defaults(func=cmd_stage)
 
+    p = sub.add_parser("clip", help="зібрати вертикальний кліп з моменту (HyperFrames)")
+    p.add_argument("stream")
+    p.add_argument("moment", help="ID моменту, наприклад M02")
+    p.add_argument("--title", help="напис на плашці кліпу")
+    p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--quality", default="standard", choices=["draft", "standard", "high"])
+    p.add_argument("--no-render", action="store_true", help="лише підготувати проект")
+    p.add_argument("--no-review", action="store_true", help="не вичитувати субтитри моделлю")
+    p.set_defaults(func=cmd_clip)
+
     p = sub.add_parser("base", help="додати стрім у загальну базу або прибрати")
     p.add_argument("stream")
     p.add_argument("state", choices=["on", "off"])
     p.set_defaults(func=cmd_base)
+
+    p = sub.add_parser("title", help="задати назву стріму вручну (без тексту: повернути назву від моделі)")
+    p.add_argument("stream")
+    p.add_argument("text", nargs="?")
+    p.set_defaults(func=cmd_title)
 
     p = sub.add_parser("sync", help="перебудувати зв'язки бази за галками")
     p.set_defaults(func=cmd_sync)

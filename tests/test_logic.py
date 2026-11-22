@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from streamcut import analyze, signals, tracks, vault
+from streamcut import analyze, clip, signals, tracks, vault
 from streamcut.config import StreamDir
 from streamcut.llm import LLMError, extract_json
 from streamcut.transcribe import judge, split_on_pauses
@@ -116,18 +116,23 @@ def test_own_text_survives_regeneration():
     assert vault.manual_text(updated) == "# Назва\n\nмоє зверху\n\n\n\n## Нотатки\n\nмоє знизу"
 
 
-def make_stream(root, name):
+def make_stream(root, name, game="GTA 6"):
     stream = StreamDir(root / "Стріми" / name).ensure()
-    stream.write("stream.json", {"title": name, "date": "2026-11-22", "channel": "test", "game": "GTA 6", "duration": 600.0})
+    stream.write("stream.json", {"title": name, "date": name[:10], "channel": "test", "game": game, "duration": 600.0})
     stream.write("transcript.json", {"segments": [{"id": "s0000", "start": 10.0, "end": 14.0, "text": "це ж Люсія", "words": []}]})
+    stream.write("chat.json", [{"t": 20.0, "user": "PapaGelu", "text": "ставки робим?", "emotes": 0},
+                               {"t": 30.0, "user": "PapaGelu", "text": "ахах", "emotes": 0}])
     moment = {"id": "M01", "title": "Люсія тікає", "kind": "смішне", "start": 9.8, "end": 55.4, "duration": 45.6,
-              "why": "смішно", "hook": "О, дивись", "quote": None, "entities": ["Люсія"],
+              "why": "смішно", "hook": "О, дивись", "quote": None, "entities": ["Люсія", "Заправка"],
               "scores": {"hook": 7, "emotion": 7, "payoff": 7, "standalone": 7},
               "signals": {"loud_z": 2.0, "chat_z": 0.0, "chat": 0}, "score": 59}
+    spot = [{"start": 10.0, "end": 55.0, "sources": ["мова"], "ids": ["s0000"]}]
     stream.write("analysis.json", {
-        "summary": "Тест.", "game": "GTA 6", "chapters": [], "arc": [], "moments": [moment], "rejected": [],
-        "entities": [{"name": "Люсія", "type": "персонаж", "aliases": ["Lucia"], "description": "Героїня гри.",
-                      "appearances": [{"start": 10.0, "end": 55.0, "sources": ["мова"], "ids": ["s0000"]}]}],
+        "headline": "Люсія тікає від копів", "summary": "Тест.", "game": game, "chapters": [], "arc": [],
+        "moments": [moment], "rejected": [],
+        "entities": [{"name": "Люсія", "type": "персонаж", "aliases": ["Lucia"], "description": "Героїня гри.", "appearances": spot},
+                     {"name": "Заправка", "type": "прикол", "aliases": [], "description": "Жарт про бензин.", "appearances": spot},
+                     {"name": "PapaGelu", "type": "глядач", "aliases": [], "description": "Глядач.", "appearances": []}],
         "ideas": [{"title": "Усе про Люсію", "format": "кліп", "pitch": "п", "hook": "г", "seconds": 45.6, "parts": [],
                    "clips": [{"start": 9.8, "end": 55.4, "moment": "M01", "note": ""}]}],
         "streamer_notes": {"catchphrases": [{"text": "та ну", "at": 12.0}], "humor": None, "habits": [], "running_jokes": []},
@@ -135,31 +140,81 @@ def make_stream(root, name):
     return stream
 
 
+def text_of(path):
+    return path.read_text(encoding="utf-8")
+
+
+def test_stream_note_is_named_after_the_stream_and_keeps_its_checkbox(tmp_path):
+    stream = make_stream(tmp_path, "2026-11-22 сирий запис")
+    vault.sync(tmp_path)
+    assert stream.note.name == "2026-11-22 Люсія тікає від копів.md"
+    vault.set_in_base(stream, True)
+    meta = stream.read("stream.json")
+    stream.write("stream.json", {**meta, "headline": "Втеча на пікапі"})  # the owner renames it by hand
+    vault.sync(tmp_path)
+    assert stream.note.name == "2026-11-22 Втеча на пікапі.md"
+    assert len(list(stream.path.glob("*.md"))) == 4  # the note and its three sections; the old name is gone
+    assert "в_базі: true" in text_of(stream.note)
+
+
 def test_checkbox_decides_whether_a_stream_joins_the_base(tmp_path):
     stream = make_stream(tmp_path, "2026-11-22 Тест")
     other = make_stream(tmp_path, "2026-11-23 Інший")
-    character = tmp_path / "Персонажі" / "Люсія.md"
+    character = tmp_path / "Ігри" / "GTA 6" / "Персонажі" / "Люсія.md"
+    in_game = stream.path / "У грі 2026-11-22.md"
 
     report = vault.sync(tmp_path)
-    assert report["in_base"] == [] and not character.exists()
-    note = stream.note.read_text(encoding="utf-8")
-    assert "в_базі: false" in note and "[[Люсія]]" not in note and "Люсія" in note
+    assert report["in_base"] == [] and not character.exists() and not (tmp_path / "Ігри").exists()
+    assert "[[" not in text_of(in_game) and "Люсія" in text_of(in_game)  # standalone: names, no links out
 
     vault.set_in_base(stream, True)
     report = vault.sync(tmp_path)
     assert report["in_base"] == ["2026-11-22 Тест"] and report["standalone"] == ["2026-11-23 Інший"]
-    assert "[[Люсія]]" in stream.note.read_text(encoding="utf-8")
-    assert "[[Люсія]]" not in other.note.read_text(encoding="utf-8")
-    linked = character.read_text(encoding="utf-8")
-    assert "2026-11-22 Тест" in linked and "2026-11-23 Інший" not in linked and "Lucia" in linked
-    assert "та ну" in (tmp_path / "Стрімер.md").read_text(encoding="utf-8")
+    assert "[[Ігри/GTA 6/Персонажі/Люсія|Люсія]]" in text_of(in_game)
+    assert "[[" not in text_of(other.path / "У грі 2026-11-23.md")
+    linked = text_of(character)
+    assert "2026-11-22" in linked and "2026-11-23" not in linked and "Lucia" in linked
+    assert "та ну" in text_of(tmp_path / "Стрімер.md")
 
-    character.write_text(character.read_text(encoding="utf-8") + "\nмоя примітка про Люсію\n", encoding="utf-8")
+    character.write_text(text_of(character) + "\nмоя примітка про Люсію\n", encoding="utf-8")
     vault.set_in_base(stream, False)
     vault.sync(tmp_path)
-    unlinked = character.read_text(encoding="utf-8")
-    assert "2026-11-22 Тест" not in unlinked and "моя примітка про Люсію" in unlinked
-    assert "[[Люсія]]" not in stream.note.read_text(encoding="utf-8")
+    assert "2026-11-22" not in text_of(character) and "моя примітка про Люсію" in text_of(character)
+    assert "[[" not in text_of(in_game)
+
+
+def test_graph_is_a_tree_of_sections_not_a_star(tmp_path):
+    stream = make_stream(tmp_path, "2026-11-22 Тест")
+    vault.set_in_base(stream, True)
+    vault.sync(tmp_path)
+    note = text_of(stream.note)
+    # the stream points at its sections and its game, never at single characters, viewers or moments
+    assert "Моменти стріму 2026-11-22|Моменти]]" in note and "Глядачі стріму 2026-11-22|Глядачі стріму]]" in note
+    assert "[[Ігри/GTA 6/GTA 6|GTA 6]]" in note
+    assert "Персонажі/Люсія" not in note and "Глядачі/PapaGelu" not in note and "Моменти/M01" not in note
+    # a character belongs to its game: character -> game, game -> its characters section -> character
+    assert "гра: '[[Ігри/GTA 6/GTA 6|GTA 6]]'" in text_of(tmp_path / "Ігри/GTA 6/Персонажі/Люсія.md")
+    assert "[[Ігри/GTA 6/Персонажі/Люсія|Люсія]]" in text_of(tmp_path / "Ігри/GTA 6/Персонажі/Персонажі — GTA 6.md")
+    assert "Персонажі — GTA 6|Персонажі]]" in text_of(tmp_path / "Ігри/GTA 6/GTA 6.md")
+    # viewers come from the chat log and hang off two roots: the stream's own list and the channel's
+    assert "[[Глядачі/PapaGelu|PapaGelu]] — 2 повідомл." in text_of(stream.path / "Глядачі стріму 2026-11-22.md")
+    assert "[[Глядачі/PapaGelu|PapaGelu]]" in text_of(tmp_path / "Глядачі/Глядачі каналу.md")
+    assert not (tmp_path / "Персонажі").exists()  # nothing game-scoped lives at the top level
+    # a running joke belongs to the channel, and the profile is the root of everything
+    assert "[[Приколи/Заправка|Заправка]]" in text_of(tmp_path / "Приколи/Приколи.md")
+    profile = text_of(tmp_path / "Стрімер.md")
+    assert all(root in profile for root in ("[[Стріми/Стріми|", "[[Ігри/Ігри|", "[[Глядачі/Глядачі каналу|", "[[Приколи/Приколи|"))
+
+
+def test_same_name_in_two_games_stays_two_notes(tmp_path):
+    for name, game in (("2026-11-22 Перший", "GTA 6"), ("2026-11-23 Другий", "Stalker")):
+        vault.set_in_base(make_stream(tmp_path, name, game), False)
+    vault.sync(tmp_path)
+    for stream in vault.all_streams(tmp_path):
+        vault.set_in_base(stream, True)
+    vault.sync(tmp_path)
+    assert (tmp_path / "Ігри/GTA 6/Персонажі/Люсія.md").exists() and (tmp_path / "Ігри/Stalker/Персонажі/Люсія.md").exists()
+    assert [e["name"] for e in vault.known_entities(tmp_path, "Stalker") if e["type"] == "персонаж"] == ["Люсія"]
 
 
 def test_find_returns_moments_first_and_respects_the_base(tmp_path):
@@ -231,13 +286,50 @@ def test_viewer_is_found_through_chat():
 
 def test_alias_added_by_hand_in_the_note_is_searchable(tmp_path):
     stream = make_stream(tmp_path, "2026-11-22 Тест")
+    vault.sync(tmp_path)
     vault.set_in_base(stream, True)
     vault.sync(tmp_path)
     assert [h["kind"] for h in vault.find(tmp_path, "героїня")] == []
-    note = tmp_path / "Персонажі" / "Люсія.md"
+    note = tmp_path / "Ігри" / "GTA 6" / "Персонажі" / "Люсія.md"
     front, body = vault.read_note(note)
     front["aliases"] = [*front["aliases"], "героїня"]
     note.write_text(vault.join_note(front, body), encoding="utf-8")
     assert [h["kind"] for h in vault.find(tmp_path, "героїня")] == ["поява"]
     vault.sync(tmp_path)  # a sync must not wipe the hand-written alias
     assert "героїня" in vault.read_note(note)[0]["aliases"]
+
+
+def test_nick_misread_from_the_chat_overlay_is_not_a_character():
+    assert analyze.looks_like_viewer("ParaGelli", {"PapaGelu", "Honey_BunUA"})
+    assert analyze.looks_like_viewer("papagelu", {"PapaGelu"})
+    assert not analyze.looks_like_viewer("Lucia", {"PapaGelu", "Honey_BunUA"})
+
+
+def cap(text, start, end, seg="s0000", scream=False):
+    return {"seg": seg, "text": text, "start": start, "end": end, "doubt": False, "scream": scream}
+
+
+def test_caption_groups_are_short_and_never_cross_a_phrase():
+    words = [cap("та", 14.4, 14.6, "s1"), cap("бляха", 14.9, 15.4, "s1"), cap("та", 15.6, 15.8, "s2"),
+             cap("бля", 17.6, 17.9, "s2"), cap("ААААА", 30.3, 31.3, "s3", scream=True), cap("ну", 31.4, 31.6, "s3")]
+    groups = clip.group_words(words, duration=40.0)
+    assert [[w["text"] for w in g["words"]] for g in groups] == [["та", "бляха"], ["та"], ["бля"], ["ААААА"], ["ну"]]
+    assert all(a["end"] <= b["start"] + 0.06 for a, b in zip(groups, groups[1:]))  # one group on screen at a time
+
+
+def test_scream_is_shortened_and_words_are_rebased_to_the_clip():
+    segments = [{"id": "s0031", "uncertain": False, "words": [
+        {"w": "А" * 42, "start": 502.5, "end": 503.6, "p": 0.9}, {"w": "ладно", "start": 600.0, "end": 600.4, "p": 0.9}]}]
+    words = clip.caption_words(segments, start=472.0, end=512.0)
+    assert [(w["text"], w["start"], w["scream"]) for w in words] == [("ААААА", 30.5, True)]
+
+
+def test_game_window_avoids_the_facecam_overlay(tmp_path):
+    class S:
+        vault = tmp_path
+    (tmp_path / "Стрімер.md").write_text("---\nвебка: {x: 18, y: 530, w: 448, h: 250}\n---\n", encoding="utf-8")
+    layout = clip.read_layout(S, 1920, 1080)
+    assert layout["cam_h"] == 603 and layout["game"]["w"] == 886
+    assert layout["game"]["x"] >= 18 + 448  # the picture-in-picture box is not repeated in the game pane
+    (tmp_path / "Стрімер.md").write_text("---\nтип: стрімер\n---\n", encoding="utf-8")
+    assert clip.read_layout(S, 1920, 1080)["cam"] is None  # no facecam known: a game-only clip

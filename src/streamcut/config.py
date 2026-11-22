@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,7 +65,12 @@ class StreamDir:
 
     @property
     def note(self) -> Path:
-        return self.path / STREAM_NOTE
+        """The stream's own note. It is named after the stream, so it is recognised by
+        its `тип: стрім` property; a stream without a note yet gets the folder's name."""
+        for path in sorted(self.path.glob("*.md")):
+            if re.search(r"^тип:\s*стрім\s*$", path.read_text(encoding="utf-8")[:600], flags=re.M):
+                return path
+        return self.path / f"{self.path.name}.md"
 
     @property
     def moments_dir(self) -> Path:

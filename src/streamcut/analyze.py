@@ -20,7 +20,7 @@ LOG_BUDGET_CHARS = int(os.environ.get("STREAMCUT_LOG_BUDGET", "110000"))
 PAD_BEFORE, PAD_AFTER = 0.2, 0.4
 LEAD, TAIL = 1.5, 2.5  # picture kept before the first phrase / after the last one when a cut came from a frame
 STRADDLE = 10.0  # a phrase cut in half by a boundary is taken whole if it sticks out by no more than this
-ENTITY_TYPES = ["гра", "персонаж", "людина", "глядач", "місце", "тема", "прикол"]
+ENTITY_TYPES = ["гра", "персонаж", "місце", "місія", "людина", "тема", "прикол"]
 MOMENT_KINDS = ["смішне", "епічне", "фейл", "історія", "цитата", "реакція", "інше"]
 ARC_STAGES = ["зав'язка", "розвиток", "поворот", "кульмінація", "розв'язка"]
 
@@ -47,6 +47,7 @@ OUTLINE_PROMPT = """Розбери цей журнал: про що запис, 
 
 Поверни JSON:
 {{
+ "headline": "осмислена назва цього стріму, 3-7 слів, як заголовок: що в ньому головне (без дати і без слова «стрім»)",
  "summary": "3-5 речень: про що цей запис, що в ньому відбулось",
  "game": "назва гри або null",
  "chapters": [{{"title": "коротка назва", "from_id": "...", "to_id": "...", "summary": "1-2 речення"}}],
@@ -54,7 +55,7 @@ OUTLINE_PROMPT = """Розбери цей журнал: про що запис, 
  "entities": [{{"name": "канонічна назва", "type": одне з {types}, "aliases": ["як ще називають"], "description": "одне речення"}}],
  "streamer_notes": {{"catchphrases": [{{"text": "фраза дослівно", "from_id": "..."}}], "humor": "який у нього гумор, одне речення або null", "habits": ["помічені звички, манера"], "running_jokes": [{{"text": "прикол, що повторюється", "from_id": "..."}}]}}
 }}
-Вимоги: глави йдуть послідовно і разом покривають увесь журнал; в arc лише ті етапи, що реально є; entities — тільки те, що справді фігурує (персонажі гри, люди, місця, теми розмови), кожна сутність окремим записом (двоє персонажів — два записи); глядачі з чату мають тип "глядач"; самого стрімера до entities не додавай; у streamer_notes лише те, що видно з журналу: catchphrases — тільки фрази стрімера, які він повторює або які звучать як його коронні (не просто будь-яка репліка), не більше п'яти; running_jokes — тільки жарти, що повертаються кілька разів, не більше п'яти; повідомлення глядачів туди не клади; порожні списки — це нормально."""
+Вимоги: глави йдуть послідовно і разом покривають увесь журнал; в arc лише ті етапи, що реально є; entities — тільки те, що справді фігурує (персонажі гри, люди, місця, теми розмови), кожна сутність окремим записом (двоє персонажів — два записи); типи: "персонаж" і "місце" — з гри, "місія" — завдання, гонка, режим чи подія в грі, "гра" — інша гра, яку згадали, "людина" — реальна людина, "тема" — про що говорили, "прикол" — жарт, що повторюється; глядачів з чату і самого стрімера до entities не додавай (їх беруть з чату); у streamer_notes лише те, що видно з журналу: catchphrases — тільки фрази стрімера, які він повторює або які звучать як його коронні (не просто будь-яка репліка), не більше п'яти; running_jokes — тільки жарти, що повертаються кілька разів, не більше п'яти; повідомлення глядачів туди не клади; порожні списки — це нормально."""
 
 MOMENTS_PROMPT = """Тепер ти редактор коротких вертикальних відео (TikTok, Shorts). Знайди в журналі моменти, з яких вийде кліп на 15-90 секунд.
 Загальний зміст усього запису: {summary}
@@ -105,7 +106,8 @@ REDUCE_PROMPT = """Запис стріму розібрано частинами
 Відповідай одним валідним JSON-об'єктом, українською.
 
 Поверни JSON:
-{{"summary": "3-6 речень про весь запис",
+{{"headline": "осмислена назва цього стріму, 3-7 слів, як заголовок: що в ньому головне (без дати і без слова «стрім»)",
+ "summary": "3-6 речень про весь запис",
  "arc": [{{"stage": одне з {stages}, "text": "що сталося", "from_chapter": номер глави, "to_chapter": номер глави}}]}}
 
 ЧАСТИНИ:
@@ -234,6 +236,14 @@ def _matches(alias: str, text: str) -> bool:
 SOURCES = {"speech": "мова", "visual": "кадр", "chat": "чат"}
 
 
+def looks_like_viewer(name: str, chatters: set[str]) -> bool:
+    """True for a chat nick, including one misread from the on-screen chat ("ParaGelli" for "PapaGelu")."""
+    from difflib import SequenceMatcher
+
+    low = name.lower()
+    return any(low == c.lower() or SequenceMatcher(None, low, c.lower()).ratio() >= 0.7 for c in chatters)
+
+
 def find_appearances(names: list[str], lines: list[dict], gap: float = 30.0) -> list[dict]:
     """Where an entity is spoken about or seen; neighbouring hits merge into one range."""
     hits = []
@@ -346,6 +356,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
 
     arc = []
     if len(outlines) == 1:
+        headline = str(outlines[0].get("headline") or "").strip()
         summary = str(outlines[0].get("summary") or "").strip()
         for beat in outlines[0].get("arc") or []:
             span = index.resolve(beat.get("from_id"), beat.get("to_id"))
@@ -360,6 +371,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
             for n, o in enumerate(outlines))
         merged = _ask(llm, settings, REDUCE_PROMPT.format(context=context, stages=ARC_STAGES, parts=listing),
                       "зведення частин")
+        headline = str(merged.get("headline") or "").strip()
         summary = str(merged.get("summary") or "").strip()
         by_n = {c["n"]: c for c in chapters}
         for beat in merged.get("arc") or []:
@@ -368,6 +380,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
                 arc.append({"stage": beat["stage"], "text": str(beat.get("text") or "").strip(),
                             "start": min(a["start"], b["start"]), "end": max(a["end"], b["end"])})
 
+    chatters = {m["user"] for m in stream.read("chat.json")} if stream.has("chat.json") else set()
     entities: dict[str, dict] = {}
     for known in known_entities or []:
         entities[known["name"].lower()] = {"name": known["name"], "type": known.get("type", "тема"),
@@ -378,6 +391,8 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
             name = str(e.get("name") or "").strip()
             if not name or name.lower() == str(meta.get("channel") or "").lower():
                 continue  # the streamer has a profile note, he is not an entity of his own stream
+            if e.get("type") == "глядач" or looks_like_viewer(name, chatters):
+                continue  # viewers are taken from the chat itself; a nick read off the chat overlay is not a character
             slot = entities.setdefault(name.lower(), {"name": name, "aliases": [], "description": "",
                                                       "type": e.get("type") if e.get("type") in ENTITY_TYPES else "тема"})
             slot["aliases"] = sorted({*slot["aliases"], *[str(a).strip() for a in e.get("aliases") or [] if str(a).strip()]})
@@ -481,7 +496,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
         print(f"відкинуто: {line}", file=sys.stderr)
     result = {
         "schema_version": 1, "model": settings.text_model, "log_parts": len(parts),
-        "summary": summary, "game": next((o.get("game") for o in outlines if o.get("game")), None) or meta.get("game"),
+        "headline": headline, "summary": summary, "game": next((o.get("game") for o in outlines if o.get("game")), None) or meta.get("game"),
         "chapters": chapters, "arc": arc, "entities": entity_list, "moments": moments, "ideas": ideas,
         "streamer_notes": notes, "rejected": rejected,
     }

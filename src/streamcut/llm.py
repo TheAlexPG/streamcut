@@ -14,6 +14,7 @@ from .config import Settings
 
 RETRIES = 3
 RETRY_WAIT = 10.0  # seconds, multiplied by the attempt number
+MAX_TOKENS_CEILING = 48000
 
 
 class LLMError(RuntimeError):
@@ -99,8 +100,12 @@ class LLM:
             raise LLMError(f"unexpected reply shape: {str(reply)[:300]}") from exc
         content = choice["message"].get("content") or ""
         if not content.strip():
+            # this model reasons at length whatever the effort setting; when the thinking alone
+            # used up the budget, the same question with twice the room usually gets an answer
+            if choice.get("finish_reason") == "length" and max_tokens < MAX_TOKENS_CEILING:
+                return self.chat(model, messages, effort=effort, max_tokens=max_tokens * 2, temperature=temperature)
             raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}); "
-                           "the answer may not have fit into max_tokens")
+                           "the answer did not fit into max_tokens")
         return content
 
     def chat_json(self, model: str, messages: list[dict], **options) -> Any:
