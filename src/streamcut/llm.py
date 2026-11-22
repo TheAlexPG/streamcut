@@ -15,6 +15,7 @@ from .config import Settings
 RETRIES = 3
 RETRY_WAIT = 10.0  # seconds, multiplied by the attempt number
 MAX_TOKENS_CEILING = 48000
+BLANK_RETRIES = 2
 
 
 class LLMError(RuntimeError):
@@ -93,7 +94,7 @@ class LLM:
                 "slots": status.get("parallel_slots") or 1}
 
     def chat(self, model: str, messages: list[dict], *, effort: str = "low", max_tokens: int = 4096,
-             temperature: float = 0.3) -> str:
+             temperature: float = 0.3, _blank: int = 0) -> str:
         reply = self._request("POST", "/chat/completions", {
             "model": model, "messages": messages, "max_tokens": max_tokens,
             "temperature": temperature, "reasoning_effort": effort, "stream": False,
@@ -107,9 +108,14 @@ class LLM:
             # this model reasons at length whatever the effort setting; when the thinking alone
             # used up the budget, the same question with twice the room usually gets an answer
             if choice.get("finish_reason") == "length" and max_tokens < MAX_TOKENS_CEILING:
-                return self.chat(model, messages, effort=effort, max_tokens=max_tokens * 2, temperature=temperature)
-            raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}); "
-                           "the answer did not fit into max_tokens")
+                return self.chat(model, messages, effort=effort, max_tokens=max_tokens * 2, temperature=temperature,
+                                 _blank=_blank)
+            # it can also think, stop, and say nothing at all; sampling differs each time, so ask again
+            if choice.get("finish_reason") != "length" and _blank < BLANK_RETRIES:
+                return self.chat(model, messages, effort=effort, max_tokens=max_tokens, temperature=temperature,
+                                 _blank=_blank + 1)
+            raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}) "
+                           f"after {_blank + 1} attempts with max_tokens={max_tokens}")
         return content
 
     def chat_json(self, model: str, messages: list[dict], **options) -> Any:

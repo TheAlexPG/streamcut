@@ -9,9 +9,13 @@ are taken from the transcript, so every cut lands on a real word boundary.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import sys
+from functools import partial
+from pathlib import Path
 
 from .config import Settings, StreamDir, fmt_time
 from .llm import LLM, LLMError
@@ -328,12 +332,13 @@ def scout(stream: StreamDir, settings: Settings, profile: str | None = None,
     context = _context(meta, profile, known_entities)
     llm = LLM(settings)
     llm.ensure_loaded(settings.text_model)
+    ask = partial(_ask, llm, settings, cache=stream.file("llm_cache"))
     spots, rejected = [], 0
     for part in chunk(lines, budget or LOG_BUDGET_CHARS):
         minutes = (part[-1]["end"] - part[0]["start"]) / 60
         prompt = PREFIX.format(context=context, rules=RULES, log=render(part)) \
             + SCOUT_PROMPT.format(limit=max(5, int(minutes / 2)))
-        for item in _ask(llm, settings, prompt, "пошук цікавих місць у тексті").get("spots") or []:
+        for item in ask(prompt, "пошук цікавих місць у тексті").get("spots") or []:
             span = index.resolve(item.get("from_id"), item.get("to_id")) if isinstance(item, dict) else None
             if span is None:
                 rejected += 1
@@ -347,6 +352,7 @@ def scout(stream: StreamDir, settings: Settings, profile: str | None = None,
     result = {"schema_version": 1, "model": settings.text_model, "rejected": rejected,
               "spots": sorted(spots, key=lambda x: x["start"])}
     stream.write("candidates.json", result)
+    _forget(stream.file("llm_cache"))
     return result
 
 
@@ -365,7 +371,12 @@ def _context(meta: dict, profile: str | None, known: list[dict] | None) -> str:
     return "\n".join(parts)
 
 
-def _ask(llm: LLM, settings: Settings, prompt: str, what: str) -> dict:
+def _ask(llm: LLM, settings: Settings, prompt: str, what: str, cache: Path | None = None) -> dict:
+    """One pass of the text model. With `cache`, an answer already obtained for exactly this
+    prompt is reused: a long analysis that failed halfway resumes instead of starting over."""
+    saved = cache / f"{hashlib.sha1(prompt.encode('utf-8')).hexdigest()}.json" if cache else None
+    if saved and saved.exists():
+        return json.loads(saved.read_text(encoding="utf-8"))
     try:
         reply = llm.chat_json(settings.text_model, [{"role": "user", "content": prompt}],
                               effort="medium", max_tokens=16000, temperature=0.4)
@@ -373,7 +384,18 @@ def _ask(llm: LLM, settings: Settings, prompt: str, what: str) -> dict:
         raise LLMError(f"{what}: {exc}") from exc
     if not isinstance(reply, dict):
         raise LLMError(f"{what}: expected a JSON object, got {type(reply).__name__}")
+    if saved:
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(reply, ensure_ascii=False), encoding="utf-8")
     return reply
+
+
+def _forget(cache: Path) -> None:
+    """The stage finished: its saved passes have done their job, the next run starts fresh."""
+    for path in cache.glob("*.json") if cache.is_dir() else []:
+        path.unlink()
+    if cache.is_dir() and not any(cache.iterdir()):
+        cache.rmdir()
 
 
 def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
@@ -385,13 +407,14 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
     context = _context(meta, profile, known_entities)
     llm = LLM(settings)
     llm.ensure_loaded(settings.text_model)
+    ask = partial(_ask, llm, settings, cache=stream.file("llm_cache"))
     rejected: list[str] = []
     parts = chunk(lines, budget or LOG_BUDGET_CHARS)
 
     # -- pass 1: story, chapters, entities (per part, then merged)
     prefixes = [PREFIX.format(context=context, rules=RULES, log=render(part)) for part in parts]
     outlines = [
-        _ask(llm, settings, prefix + OUTLINE_PROMPT.format(stages=ARC_STAGES, types=ENTITY_TYPES), "розбір сюжету")
+        ask(prefix + OUTLINE_PROMPT.format(stages=ARC_STAGES, types=ENTITY_TYPES), "розбір сюжету")
         for prefix in prefixes
     ]
     chapters = []
@@ -419,7 +442,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
                 f"  глава {c['n']}: {c['title']} — {c['summary']}" for c in chapters
                 if parts[n][0]["start"] <= c["start"] <= parts[n][-1]["end"])
             for n, o in enumerate(outlines))
-        merged = _ask(llm, settings, REDUCE_PROMPT.format(context=context, stages=ARC_STAGES, parts=listing),
+        merged = ask(REDUCE_PROMPT.format(context=context, stages=ARC_STAGES, parts=listing),
                       "зведення частин")
         headline = str(merged.get("headline") or "").strip()
         summary = str(merged.get("summary") or "").strip()
@@ -481,7 +504,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
     # -- pass 2: moments
     moments = []
     for prefix in prefixes:
-        reply = _ask(llm, settings, prefix + MOMENTS_PROMPT.format(summary=summary, kinds=MOMENT_KINDS),
+        reply = ask(prefix + MOMENTS_PROMPT.format(summary=summary, kinds=MOMENT_KINDS),
                      "пошук моментів")
         for m in reply.get("moments") or []:
             span = index.resolve(m.get("from_id"), m.get("to_id"), tighten=True)
@@ -523,7 +546,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
         # with a single part the whole log is still in the model's cache; otherwise work from the digest
         lead = prefixes[0] if len(parts) == 1 else PREFIX.format(
             context=context, rules=RULES, log="(журнал завеликий, працюй зі змістом, главами і моментами нижче)")
-        reply = _ask(llm, settings, lead + IDEAS_PROMPT.format(
+        reply = ask(lead + IDEAS_PROMPT.format(
             summary=summary,
             chapters="\n".join(f"{c['n']}. {c['title']} — {c['summary']}" for c in chapters),
             moments="\n".join(f"{m['id']} ({m['kind']}, {m['duration']:.0f} с, оцінка {m['score']}): {m['title']} — {m['why']}"
@@ -552,4 +575,5 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
     }
     stream.write("analysis.json", result)
     stream.file("log.txt").write_text(render(lines), encoding="utf-8")
+    _forget(stream.file("llm_cache"))
     return result

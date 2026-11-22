@@ -18,3 +18,4 @@ vault/.trash/
 # clip projects are rebuilt from the map; finished clips are media
 work/
 vault/**/Кліпи/*.mp4
+vault/**/data/llm_cache/

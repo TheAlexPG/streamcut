@@ -438,3 +438,41 @@ def test_text_only_log_has_no_frame_lines(tmp_path):
     stream.write("visual.json", {"step": 20, "frames": [{"id": "v0000", "t": 10.0, "scene": "гонка"}]})
     assert [l["kind"] for l in analyze.build_lines(stream)] == ["visual", "speech"]
     assert [l["kind"] for l in analyze.build_lines(stream, with_visual=False)] == ["speech"]
+
+
+def test_a_finished_pass_is_not_asked_again_after_a_failure(tmp_path):
+    class Model:
+        calls = 0
+
+        def chat_json(self, model, messages, **options):
+            Model.calls += 1
+            return {"n": Model.calls}
+
+    class S:
+        text_model = "m"
+
+    cache = tmp_path / "llm_cache"
+    first = analyze._ask(Model(), S, "частина 1", "тест", cache)
+    again = analyze._ask(Model(), S, "частина 1", "тест", cache)  # the rerun after a crash
+    other = analyze._ask(Model(), S, "частина 2", "тест", cache)
+    assert (first, again, other, Model.calls) == ({"n": 1}, {"n": 1}, {"n": 2}, 2)
+    analyze._forget(cache)
+    assert not cache.exists()  # a completed stage leaves nothing behind: the next run is fresh
+
+
+def test_blank_answer_is_asked_again_and_a_cut_one_gets_more_room(monkeypatch):
+    from streamcut.llm import LLM
+
+    replies = [{"finish_reason": "stop", "content": ""}, {"finish_reason": "length", "content": ""},
+               {"finish_reason": "stop", "content": "готово"}]
+    seen = []
+
+    def fake_request(self, method, path, payload=None, timeout=900):
+        seen.append(payload["max_tokens"])
+        r = replies[len(seen) - 1]
+        return {"choices": [{"finish_reason": r["finish_reason"], "message": {"content": r["content"]}}]}
+
+    monkeypatch.setattr(LLM, "_request", fake_request)
+    llm = LLM.__new__(LLM)
+    assert llm.chat("m", [], max_tokens=1000) == "готово"
+    assert seen == [1000, 1000, 2000]
