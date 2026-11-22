@@ -21,15 +21,51 @@ UNSTICK_TEMPERATURE = 0.7
 THINK = re.compile(r"<think>.*?(?:</think>|\Z)", flags=re.S)
 
 
-def looping(text: str) -> bool:
+LIVE_CHECK = 400  # while a reply is streaming, look for a loop every this many characters
+LIVE_REPEATS = {"thought": 5, "answer": 8}  # stricter than afterwards: here a false alarm kills a good reply
+
+
+def looping(text: str, repeats: int = 3) -> bool:
     """True when the text ends going round in circles: its last line keeps coming back.
-    A model stuck like this never reaches an answer, however much room it is given."""
+    A model stuck like this never reaches an answer, however much room it is given.
+    Ordinary long thinking measures 1, rarely 2."""
     text = text.rstrip().removesuffix("</think>").rstrip()
-    return len(text) > 600 and text[-3000:].count(text[-60:]) >= 3  # ordinary long thinking measures 1, rarely 2
+    return len(text) > 600 and text[-3000:].count(text[-60:]) >= repeats
 
 
 class LLMError(RuntimeError):
     pass
+
+
+def read_stream(lines) -> tuple[str | None, str, str]:
+    """Read a streamed reply: (finish_reason, answer, thinking).
+
+    The text is watched as it arrives. Once it goes round in circles the reading stops —
+    hanging up makes the server stop generating — and the finish reason is "loop":
+    minutes of a stuck model are not waited out to the end of its token limit.
+    """
+    answer, thought, finish, unchecked = "", "", None, 0
+    for raw in lines:
+        line = raw.decode("utf-8", errors="replace").strip()
+        if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+            continue
+        try:
+            event = json.loads(line[5:])
+        except json.JSONDecodeError:
+            continue
+        if event.get("error"):
+            raise LLMError(f"model server: {str(event['error'])[:300]}")
+        choice = (event.get("choices") or [{}])[0]
+        delta = choice.get("delta") or {}
+        answer += delta.get("content") or ""
+        thought += delta.get("reasoning_content") or ""
+        finish = choice.get("finish_reason") or finish
+        unchecked += len(delta.get("content") or "") + len(delta.get("reasoning_content") or "")
+        if unchecked >= LIVE_CHECK:
+            unchecked = 0
+            if looping(answer, LIVE_REPEATS["answer"]) if answer else looping(thought, LIVE_REPEATS["thought"]):
+                return "loop", answer, thought
+    return finish, answer, thought
 
 
 def image_part(path: Path) -> dict:
@@ -64,6 +100,26 @@ class LLM:
         self.key = settings.llm_key
 
     def _request(self, method: str, path: str, payload: dict | None = None, timeout: float = 900) -> Any:
+        def whole(response) -> Any:
+            raw = response.read().decode("utf-8", errors="replace").strip()
+            return json.loads(raw) if raw else {}
+        return self._send(method, path, payload, timeout, whole)
+
+    def _complete(self, payload: dict, timeout: float) -> tuple[str | None, str, str]:
+        """One chat completion, streamed: (finish_reason, answer, thinking)."""
+        def streamed(response) -> tuple[str | None, str, str]:
+            if "event-stream" in (response.headers.get("Content-Type") or ""):
+                return read_stream(response)
+            reply = json.loads(response.read().decode("utf-8", errors="replace"))  # a server that does not stream
+            try:
+                choice = reply["choices"][0]
+            except (KeyError, IndexError) as exc:
+                raise LLMError(f"unexpected reply shape: {str(reply)[:300]}") from exc
+            return (choice.get("finish_reason"), choice["message"].get("content") or "",
+                    choice["message"].get("reasoning_content") or "")
+        return self._send("POST", "/chat/completions", {**payload, "stream": True}, timeout, streamed)
+
+    def _send(self, method: str, path: str, payload: dict | None, timeout: float, read) -> Any:
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(
             f"{self.url}{path}", data=body, method=method,
@@ -74,8 +130,7 @@ class LLM:
         for attempt in range(RETRIES + 1):
             try:
                 with urllib.request.urlopen(request, timeout=timeout) as response:
-                    raw = response.read().decode("utf-8", errors="replace").strip()
-                return json.loads(raw) if raw else {}
+                    return read(response)
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", errors="replace")[:500]
                 if exc.code < 500 or attempt == RETRIES:
@@ -105,21 +160,18 @@ class LLM:
 
     def chat(self, model: str, messages: list[dict], *, effort: str = "low", max_tokens: int = 4096,
              temperature: float = 0.3, _blank: int = 0) -> str:
-        reply = self._request("POST", "/chat/completions", {
+        # the limit is the longest silence allowed, not the whole reply: the wait for the first word
+        # of a long prompt, generous because the card is often shared with other work, or a game
+        finish, raw, thought = self._complete({
             "model": model, "messages": messages, "max_tokens": max_tokens,
-            "temperature": temperature, "reasoning_effort": effort, "stream": False,
-        }, timeout=max(1800.0, max_tokens / 10))  # generous: the card is often shared with other work, or a game
-        try:
-            choice = reply["choices"][0]
-        except (KeyError, IndexError) as exc:
-            raise LLMError(f"unexpected reply shape: {str(reply)[:300]}") from exc
-        raw = choice["message"].get("content") or ""
-        content = THINK.sub("", raw)  # with thinking switched off the model thinks aloud in the answer instead
+            "temperature": temperature, "reasoning_effort": effort,
+        }, timeout=1800.0)
+        content = "" if finish == "loop" else THINK.sub("", raw)  # thinking switched off moves into the answer
         if not content.strip():
-            cut = choice.get("finish_reason") == "length"
-            thought = (choice["message"].get("reasoning_content") or "") + raw
+            cut = finish in ("length", "loop")
+            thought += raw
             lower = EFFORTS[EFFORTS.index(effort) - 1] if effort in EFFORTS[1:] else None
-            stuck = looping(thought)
+            stuck = finish == "loop" or looping(thought)
             if stuck:
                 # going round in circles is what a low temperature does to this model: the same
                 # request at 0.2 never ends and at 0.7 is answered in half a minute
@@ -137,8 +189,8 @@ class LLM:
             if _blank < BLANK_RETRIES:
                 return self.chat(model, messages, effort=effort, max_tokens=max_tokens, temperature=temperature,
                                  _blank=_blank + 1)
-            raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}"
-                           f"{', the thinking went in circles' if looping(thought) else ''}) "
+            raise LLMError(f"empty reply (finish_reason={finish}"
+                           f"{', the thinking went in circles' if stuck else ''}) "
                            f"after {_blank + 1} attempts with effort={effort}, max_tokens={max_tokens}")
         return content
 

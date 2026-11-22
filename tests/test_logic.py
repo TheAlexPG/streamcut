@@ -467,12 +467,12 @@ def test_blank_answer_is_asked_again_and_a_cut_one_gets_more_room(monkeypatch):
                {"finish_reason": "stop", "content": "готово"}]
     seen = []
 
-    def fake_request(self, method, path, payload=None, timeout=900):
+    def fake_complete(self, payload, timeout):
         seen.append(payload["max_tokens"])
         r = replies[len(seen) - 1]
-        return {"choices": [{"finish_reason": r["finish_reason"], "message": {"content": r["content"]}}]}
+        return r["finish_reason"], r["content"], ""
 
-    monkeypatch.setattr(LLM, "_request", fake_request)
+    monkeypatch.setattr(LLM, "_complete", fake_complete)
     llm = LLM.__new__(LLM)
     assert llm.chat("m", [], max_tokens=1000) == "готово"
     assert seen == [1000, 1000, 2000]
@@ -484,13 +484,12 @@ def _scripted(monkeypatch, replies):
 
     seen = []
 
-    def fake_request(self, method, path, payload=None, timeout=900):
+    def fake_complete(self, payload, timeout):
         seen.append((payload["reasoning_effort"], payload["max_tokens"]))
         temperatures.append(payload["temperature"])
-        finish, content, thought = replies[len(seen) - 1]
-        return {"choices": [{"finish_reason": finish, "message": {"content": content, "reasoning_content": thought}}]}
+        return replies[len(seen) - 1]
 
-    monkeypatch.setattr(LLM, "_request", fake_request)
+    monkeypatch.setattr(LLM, "_complete", fake_complete)
     return LLM.__new__(LLM), seen
 
 
@@ -543,3 +542,46 @@ def test_streamer_notes_from_several_parts_become_one_short_list():
     assert [(c["text"], c["said"]) for c in notes["catchphrases"]] == [("абсолютне кіно", 2)]
     assert notes["habits"] == ["читає повідомлення чату вголос і реагує на них", "коментує графіку під час їзди"]
     assert [j["at"] for j in notes["running_jokes"]] == [5.0]
+
+
+def _events(pieces, kind="reasoning_content", finish="stop"):
+    """A streamed reply as the server sends it: one line per piece of text, then the end."""
+    import json as _json
+
+    for piece in pieces:
+        yield ("data: " + _json.dumps({"choices": [{"index": 0, "delta": {"content": "", kind: piece}}]})).encode("utf-8")
+        yield b""
+    yield ("data: " + _json.dumps({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})).encode("utf-8")
+    yield b"data: [DONE]"
+
+
+def test_a_streamed_reply_is_put_together_from_its_pieces():
+    from streamcut.llm import read_stream
+
+    lines = list(_events(["Думаю ", "про це."])) + list(_events(['{"a"', ": 1}"], kind="content"))
+    assert read_stream(lines) == ("stop", '{"a": 1}', "Думаю про це.")
+
+
+def test_a_reply_going_in_circles_is_hung_up_on_long_before_its_limit():
+    from streamcut.llm import read_stream
+
+    honest = [f"Рядок {n} журналу: стрімер каже щось своє і їде далі. " for n in range(60)]
+    circle = ["Maybe intended: «поріши йому найскотніше» = «поріши йому найскотніше»? Hmm.\n"] * 2000
+    read = []
+
+    def served():
+        for line in _events(honest + circle, finish="length"):
+            read.append(line)
+            yield line
+
+    finish, answer, thought = read_stream(served())
+    assert (finish, answer) == ("loop", "")
+    assert len(thought) < len("".join(honest)) + 1500  # stopped within a few repeats, not after 2000 of them
+    assert read_stream(_events(honest, finish="stop"))[0] == "stop"  # long honest thinking is left alone
+
+
+def test_a_reply_cut_off_as_a_loop_is_asked_again_with_less_thinking_and_warmer(monkeypatch):
+    llm, seen = _scripted(monkeypatch, [("loop", "", "по колу"), ("stop", "готово", "")])
+    temperatures.clear()
+    assert llm.chat("m", [], effort="low", max_tokens=16000, temperature=0.2) == "готово"
+    assert (seen, temperatures) == ([("low", 16000), ("minimal", 16000)], [0.2, 0.7])
