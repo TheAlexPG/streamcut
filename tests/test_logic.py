@@ -486,6 +486,7 @@ def _scripted(monkeypatch, replies):
 
     def fake_request(self, method, path, payload=None, timeout=900):
         seen.append((payload["reasoning_effort"], payload["max_tokens"]))
+        temperatures.append(payload["temperature"])
         finish, content, thought = replies[len(seen) - 1]
         return {"choices": [{"finish_reason": finish, "message": {"content": content, "reasoning_content": thought}}]}
 
@@ -493,11 +494,24 @@ def _scripted(monkeypatch, replies):
     return LLM.__new__(LLM), seen
 
 
+temperatures: list[float] = []
+
+
 def test_thinking_in_circles_gets_less_thinking_not_more_room(monkeypatch):
     stuck = "Розбираю журнал по порядку. " * 30 + "Also «Дякую». Also «Так». Also «Ні». Also «Бляха». Also «Окей». " * 20
     llm, seen = _scripted(monkeypatch, [("length", "", stuck), ("stop", "готово", "коротко")])
-    assert llm.chat("m", [], effort="medium", max_tokens=16000) == "готово"
+    temperatures.clear()
+    assert llm.chat("m", [], effort="medium", max_tokens=16000, temperature=0.2) == "готово"
     assert seen == [("medium", 16000), ("low", 16000)]
+    assert temperatures == [0.2, 0.7]  # and a livelier temperature: a cold one is what gets it stuck
+
+
+def test_stuck_at_the_lowest_level_is_asked_again_warmer(monkeypatch):
+    stuck = "Maybe intended: «поріши йому найскотніше» = «поріши йому найскотніше»? Hmm.\n" * 40
+    llm, seen = _scripted(monkeypatch, [("length", "", stuck), ("stop", "готово", "")])
+    temperatures.clear()
+    assert llm.chat("m", [], effort="minimal", max_tokens=6000, temperature=0.2) == "готово"
+    assert (seen, temperatures) == ([("minimal", 6000), ("minimal", 6000)], [0.2, 0.7])
 
 
 def test_long_honest_thinking_gets_more_room_until_there_is_none_left(monkeypatch):

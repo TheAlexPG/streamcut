@@ -17,6 +17,7 @@ RETRY_WAIT = 10.0  # seconds, multiplied by the attempt number
 MAX_TOKENS_CEILING = 48000
 BLANK_RETRIES = 2
 EFFORTS = ["minimal", "low", "medium", "high"]  # the levels a request may step down through
+UNSTICK_TEMPERATURE = 0.7
 THINK = re.compile(r"<think>.*?(?:</think>|\Z)", flags=re.S)
 
 
@@ -118,12 +119,17 @@ class LLM:
             cut = choice.get("finish_reason") == "length"
             thought = (choice["message"].get("reasoning_content") or "") + raw
             lower = EFFORTS[EFFORTS.index(effort) - 1] if effort in EFFORTS[1:] else None
+            stuck = looping(thought)
+            if stuck:
+                # going round in circles is what a low temperature does to this model: the same
+                # request at 0.2 never ends and at 0.7 is answered in half a minute
+                temperature = max(temperature, UNSTICK_TEMPERATURE)
             # the thinking used up the whole budget. If it was going round in circles, or there is
             # no more room to give, the way out is to think less; otherwise twice the room helps
-            if cut and lower and (looping(thought) or max_tokens * 2 > MAX_TOKENS_CEILING):
+            if cut and lower and (stuck or max_tokens * 2 > MAX_TOKENS_CEILING):
                 return self.chat(model, messages, effort=lower, max_tokens=max_tokens, temperature=temperature,
                                  _blank=_blank)
-            if cut and not looping(thought) and max_tokens * 2 <= MAX_TOKENS_CEILING:
+            if cut and not stuck and max_tokens * 2 <= MAX_TOKENS_CEILING:
                 return self.chat(model, messages, effort=effort, max_tokens=max_tokens * 2, temperature=temperature,
                                  _blank=_blank)
             # it can also think, stop, and say nothing at all (or get stuck at the lowest level);

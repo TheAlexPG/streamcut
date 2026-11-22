@@ -103,7 +103,7 @@ def review_captions(settings: Settings, words: list[dict], context: str) -> tupl
     llm.ensure_loaded(settings.text_model)
     reply = llm.chat_json(settings.text_model,
                           [{"role": "user", "content": REVIEW_PROMPT.format(context=context, phrases=listing)}],
-                          effort="low", max_tokens=16000, temperature=0.2)
+                          effort="low", max_tokens=6000, temperature=0.7)  # colder, it dithers over gibberish forever
     report = {"hidden": [], "fixed": []}
     hidden = set()
     dropped: set[int] = set()
