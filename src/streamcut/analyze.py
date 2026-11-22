@@ -378,8 +378,10 @@ def _ask(llm: LLM, settings: Settings, prompt: str, what: str, cache: Path | Non
     if saved and saved.exists():
         return json.loads(saved.read_text(encoding="utf-8"))
     try:
+        # little thinking and a lively temperature: on a long log, more thinking turns into retelling
+        # the whole log, and a low temperature lets that retelling get stuck repeating one line
         reply = llm.chat_json(settings.text_model, [{"role": "user", "content": prompt}],
-                              effort="medium", max_tokens=16000, temperature=0.4)
+                              effort="low", max_tokens=16000, temperature=0.7)
     except LLMError as exc:
         raise LLMError(f"{what}: {exc}") from exc
     if not isinstance(reply, dict):

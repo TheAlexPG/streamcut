@@ -476,3 +476,39 @@ def test_blank_answer_is_asked_again_and_a_cut_one_gets_more_room(monkeypatch):
     llm = LLM.__new__(LLM)
     assert llm.chat("m", [], max_tokens=1000) == "готово"
     assert seen == [1000, 1000, 2000]
+
+
+def _scripted(monkeypatch, replies):
+    """A model server that answers from a script; records (effort, max_tokens) of every request."""
+    from streamcut.llm import LLM
+
+    seen = []
+
+    def fake_request(self, method, path, payload=None, timeout=900):
+        seen.append((payload["reasoning_effort"], payload["max_tokens"]))
+        finish, content, thought = replies[len(seen) - 1]
+        return {"choices": [{"finish_reason": finish, "message": {"content": content, "reasoning_content": thought}}]}
+
+    monkeypatch.setattr(LLM, "_request", fake_request)
+    return LLM.__new__(LLM), seen
+
+
+def test_thinking_in_circles_gets_less_thinking_not_more_room(monkeypatch):
+    stuck = "Розбираю журнал по порядку. " * 30 + "Also «Дякую». Also «Так». Also «Ні». Also «Бляха». Also «Окей». " * 20
+    llm, seen = _scripted(monkeypatch, [("length", "", stuck), ("stop", "готово", "коротко")])
+    assert llm.chat("m", [], effort="medium", max_tokens=16000) == "готово"
+    assert seen == [("medium", 16000), ("low", 16000)]
+
+
+def test_long_honest_thinking_gets_more_room_until_there_is_none_left(monkeypatch):
+    honest = " ".join(f"пункт {n}: щось своє" for n in range(400))
+    llm, seen = _scripted(monkeypatch, [("length", "", honest), ("length", "", honest), ("stop", "готово", "")])
+    assert llm.chat("m", [], effort="low", max_tokens=16000) == "готово"
+    assert seen == [("low", 16000), ("low", 32000), ("minimal", 32000)]  # 64000 is over the ceiling
+
+
+def test_thinking_aloud_inside_the_answer_is_not_an_answer(monkeypatch):
+    aloud = "<think>" + "- «Як вовк?»\n" * 200 + "</think>"
+    llm, seen = _scripted(monkeypatch, [("length", aloud, ""), ("stop", '<think>так</think>{"a": 1}', "")])
+    assert llm.chat("m", [], effort="low", max_tokens=8000) == '{"a": 1}'
+    assert seen == [("low", 8000), ("minimal", 8000)]

@@ -16,6 +16,15 @@ RETRIES = 3
 RETRY_WAIT = 10.0  # seconds, multiplied by the attempt number
 MAX_TOKENS_CEILING = 48000
 BLANK_RETRIES = 2
+EFFORTS = ["minimal", "low", "medium", "high"]  # the levels a request may step down through
+THINK = re.compile(r"<think>.*?(?:</think>|\Z)", flags=re.S)
+
+
+def looping(text: str) -> bool:
+    """True when the text ends going round in circles: its last line keeps coming back.
+    A model stuck like this never reaches an answer, however much room it is given."""
+    text = text.rstrip().removesuffix("</think>").rstrip()
+    return len(text) > 600 and text[-3000:].count(text[-60:]) >= 3  # ordinary long thinking measures 1, rarely 2
 
 
 class LLMError(RuntimeError):
@@ -103,19 +112,28 @@ class LLM:
             choice = reply["choices"][0]
         except (KeyError, IndexError) as exc:
             raise LLMError(f"unexpected reply shape: {str(reply)[:300]}") from exc
-        content = choice["message"].get("content") or ""
+        raw = choice["message"].get("content") or ""
+        content = THINK.sub("", raw)  # with thinking switched off the model thinks aloud in the answer instead
         if not content.strip():
-            # this model reasons at length whatever the effort setting; when the thinking alone
-            # used up the budget, the same question with twice the room usually gets an answer
-            if choice.get("finish_reason") == "length" and max_tokens < MAX_TOKENS_CEILING:
+            cut = choice.get("finish_reason") == "length"
+            thought = (choice["message"].get("reasoning_content") or "") + raw
+            lower = EFFORTS[EFFORTS.index(effort) - 1] if effort in EFFORTS[1:] else None
+            # the thinking used up the whole budget. If it was going round in circles, or there is
+            # no more room to give, the way out is to think less; otherwise twice the room helps
+            if cut and lower and (looping(thought) or max_tokens * 2 > MAX_TOKENS_CEILING):
+                return self.chat(model, messages, effort=lower, max_tokens=max_tokens, temperature=temperature,
+                                 _blank=_blank)
+            if cut and not looping(thought) and max_tokens * 2 <= MAX_TOKENS_CEILING:
                 return self.chat(model, messages, effort=effort, max_tokens=max_tokens * 2, temperature=temperature,
                                  _blank=_blank)
-            # it can also think, stop, and say nothing at all; sampling differs each time, so ask again
-            if choice.get("finish_reason") != "length" and _blank < BLANK_RETRIES:
+            # it can also think, stop, and say nothing at all (or get stuck at the lowest level);
+            # sampling differs each time, so ask again
+            if _blank < BLANK_RETRIES:
                 return self.chat(model, messages, effort=effort, max_tokens=max_tokens, temperature=temperature,
                                  _blank=_blank + 1)
-            raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}) "
-                           f"after {_blank + 1} attempts with max_tokens={max_tokens}")
+            raise LLMError(f"empty reply (finish_reason={choice.get('finish_reason')}"
+                           f"{', the thinking went in circles' if looping(thought) else ''}) "
+                           f"after {_blank + 1} attempts with effort={effort}, max_tokens={max_tokens}")
         return content
 
     def chat_json(self, model: str, messages: list[dict], **options) -> Any:
