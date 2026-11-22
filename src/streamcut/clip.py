@@ -69,7 +69,9 @@ def group_words(words: list[dict], duration: float) -> list[dict]:
         groups.append([w])
     out = []
     for n, g in enumerate(groups):
-        following = groups[n + 1][0]["start"] if n + 1 < len(groups) else duration
+        # a group leaves the screen the instant the next one enters (each enters a hair before its
+        # first word), or for a frame or two both are drawn on top of each other
+        following = max(0.1, groups[n + 1][0]["start"] - 0.05) if n + 1 < len(groups) else duration
         out.append({"start": max(0.1, g[0]["start"] - 0.05),
                     "end": round(min(g[-1]["end"] + 0.4, following), 2), "words": g})
     return out
@@ -91,19 +93,31 @@ REVIEW_PROMPT = """Це репліки стрімера, автоматично 
 Поверни один JSON-об'єкт: {{"phrases": [{{"id": "s0001", "verdict": "ok|fix|part|hide", "text": "лише для fix", "keep_from": 0, "keep_to": 0}}]}}"""
 
 
+def numbered(words: list[dict]) -> str:
+    """The phrases of a clip as a proofreader sees them: `s0027: [0]слово [1]слово`."""
+    phrases: dict[str, list[dict]] = {}
+    for w in words:
+        phrases.setdefault(w["seg"], []).append(w)
+    return "\n".join(f"{seg}: " + " ".join(f"[{n}]{w['text']}" for n, w in enumerate(ws)) for seg, ws in phrases.items())
+
+
 def review_captions(settings: Settings, words: list[dict], context: str) -> tuple[list[dict], dict]:
-    """Let the text model proofread the phrases: gibberish is hidden, obvious slips are fixed.
+    """Let the text model proofread the phrases: gibberish is hidden, obvious slips are fixed."""
+    llm = LLM(settings)
+    llm.ensure_loaded(settings.text_model)
+    reply = llm.chat_json(settings.text_model,
+                          [{"role": "user", "content": REVIEW_PROMPT.format(context=context, phrases=numbered(words))}],
+                          effort="low", max_tokens=6000, temperature=0.7)  # colder, it dithers over gibberish forever
+    return apply_review(words, reply)
+
+
+def apply_review(words: list[dict], reply: dict) -> tuple[list[dict], dict]:
+    """Carry out a proofreader's verdicts ({"phrases": [{id, verdict, text, keep_from, keep_to}]}),
+    whoever gave them: the local model, or an editor who watched the clip and wrote them to a file.
     Word timings never change, so a fix must keep the number of words."""
     phrases: dict[str, list[dict]] = {}
     for w in words:
         phrases.setdefault(w["seg"], []).append(w)
-    listing = "\n".join(f"{seg}: " + " ".join(f"[{n}]{w['text']}" for n, w in enumerate(ws))
-                        for seg, ws in phrases.items())
-    llm = LLM(settings)
-    llm.ensure_loaded(settings.text_model)
-    reply = llm.chat_json(settings.text_model,
-                          [{"role": "user", "content": REVIEW_PROMPT.format(context=context, phrases=listing)}],
-                          effort="low", max_tokens=6000, temperature=0.7)  # colder, it dithers over gibberish forever
     report = {"hidden": [], "fixed": []}
     hidden = set()
     dropped: set[int] = set()
@@ -308,7 +322,7 @@ def project_dir(stream: StreamDir, moment_id: str, root: Path) -> Path:
 
 
 def prepare(stream: StreamDir, settings: Settings, moment_id: str, root: Path, title: str | None = None,
-            fps: int = 30, review: bool = True) -> dict:
+            fps: int = 30, review: bool = True, verdicts: dict | None = None) -> dict:
     meta = stream.read("stream.json")
     analysis = stream.read("analysis.json")
     moment = next((m for m in analysis["moments"] if m["id"].lower() == moment_id.lower()), None)
@@ -332,7 +346,11 @@ def prepare(stream: StreamDir, settings: Settings, moment_id: str, root: Path, t
     layout = read_layout(settings, frame_w, frame_h)
     words = caption_words(stream.read("transcript.json")["segments"], start, end)
     review_report = None
-    if review and words:
+    listing = numbered(words)
+    if verdicts is not None:
+        words, review_report = apply_review(words, verdicts)
+        review_report["by"] = "editor"
+    elif review and words:
         context = f"гра {analysis.get('game') or 'невідома'}; момент «{moment['title']}»: {moment['why']}"
         try:
             words, review_report = review_captions(settings, words, context)
@@ -349,7 +367,7 @@ def prepare(stream: StreamDir, settings: Settings, moment_id: str, root: Path, t
     info = {
         "stream": stream.path.name, "moment": moment["id"], "title": title, "moment_title": moment["title"],
         "source_start": round(start, 2), "source_end": round(end, 2), "duration": duration, "fps": fps,
-        "layout": layout, "words": words, "caption_review": review_report,
+        "layout": layout, "words": words, "phrases": listing, "caption_review": review_report,
         "doubtful_words": [w["text"] for w in words if w["doubt"]],
     }
     (project / "clip.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")

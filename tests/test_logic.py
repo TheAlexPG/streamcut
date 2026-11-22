@@ -585,3 +585,25 @@ def test_a_reply_cut_off_as_a_loop_is_asked_again_with_less_thinking_and_warmer(
     temperatures.clear()
     assert llm.chat("m", [], effort="low", max_tokens=16000, temperature=0.2) == "готово"
     assert (seen, temperatures) == ([("low", 16000), ("minimal", 16000)], [0.2, 0.7])
+
+
+def test_an_editors_verdicts_are_applied_like_the_models():
+    segments = [{"id": "s0001", "words": [{"w": "Бля,", "start": 1.0, "end": 1.2, "p": 0.9}, {"w": "яка", "start": 1.2, "end": 1.4, "p": 0.9},
+                                          {"w": "багнюка", "start": 1.4, "end": 2.0, "p": 0.9}]},
+                {"id": "s0002", "words": [{"w": "Абсолют", "start": 5.0, "end": 5.5, "p": 0.9}, {"w": "-Цінемат", "start": 5.5, "end": 6.0, "p": 0.9}]},
+                {"id": "s0003", "words": [{"w": "УТДВ", "start": 8.0, "end": 8.5, "p": 0.9}]}]
+    words = clip.caption_words(segments, 0.0, 10.0)
+    assert clip.numbered(words) == "s0001: [0]Бля, [1]яка [2]багнюка\ns0002: [0]Абсолют [1]-Цінемат\ns0003: [0]УТДВ"
+    kept, report = clip.apply_review(words, {"phrases": [
+        {"id": "s0001", "verdict": "ok"}, {"id": "s0002", "verdict": "fix", "text": "Абсолют сінема"}, {"id": "s0003", "verdict": "hide"}]})
+    assert [(w["text"], w["start"]) for w in kept] == [("Бля,", 1.0), ("яка", 1.2), ("багнюка", 1.4), ("Абсолют", 5.0), ("сінема", 5.5)]
+    assert report == {"hidden": ["УТДВ"], "fixed": ["Абсолют -Цінемат → Абсолют сінема"]}
+
+
+def test_caption_groups_never_share_the_screen():
+    words = [{"text": t, "start": s, "end": e, "seg": "s1", "scream": False}
+             for t, s, e in [("я", 19.46, 19.66), ("не", 19.66, 19.84), ("можу", 19.84, 19.96), ("ооо", 19.96, 21.56),
+                             ("слухайте", 21.56, 22.0), ("це", 22.0, 22.2), ("нормальні", 22.2, 22.9), ("бабки", 22.9, 23.4)]]
+    groups = clip.group_words(words, 30.0)
+    assert len(groups) >= 3
+    assert all(a["end"] <= b["start"] for a, b in zip(groups, groups[1:]))

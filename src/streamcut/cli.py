@@ -113,9 +113,12 @@ def cmd_clip(args, settings: Settings) -> None:
     from . import clip
 
     stream = resolve_stream(settings, args.stream)
+    verdicts = json.loads(Path(args.captions).read_text(encoding="utf-8")) if args.captions else None
     info = clip.prepare(stream, settings, args.moment, Path.cwd(), title=args.title, fps=args.fps,
-                        review=not args.no_review)
+                        review=not args.no_review, verdicts=verdicts)
     print(f"Проект кліпу: {info['project']}")
+    if args.phrases:
+        print(info["phrases"])
     print(f"{info['moment']} «{info['moment_title']}», {info['duration']:.1f} с, слів у субтитрах: {len(info['words'])}")
     review = info["caption_review"] or {}
     if review.get("error"):
@@ -276,6 +279,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--quality", default="standard", choices=["draft", "standard", "high"])
     p.add_argument("--no-render", action="store_true", help="лише підготувати проект")
     p.add_argument("--no-review", action="store_true", help="не вичитувати субтитри моделлю")
+    p.add_argument("--phrases", action="store_true", help="показати репліки з номерами слів (для ручної вичитки)")
+    p.add_argument("--captions", metavar="ФАЙЛ", help="вичитка з файлу замість моделі: "
+                   '{"phrases": [{"id": "s0027", "verdict": "ok|fix|part|hide", "text": "…", "keep_from": 0, "keep_to": 3}]}')
     p.set_defaults(func=cmd_clip)
 
     p = sub.add_parser("base", help="додати стрім у загальну базу або прибрати")
