@@ -124,9 +124,15 @@ def build_lines(stream: StreamDir) -> list[dict]:
                       "uncertain": bool(seg.get("uncertain")), "text": seg["text"]})
     if stream.has("visual.json"):
         visual = stream.read("visual.json")
-        half = visual["step"] / 2
+        half = visual.get("step", 0) / 2  # older files: evenly spaced frames without their own span
+        by_time: dict[float, dict] = {}
         for f in visual["frames"]:
             if f.get("error") or not f.get("scene"):
+                continue
+            if f.get("same_as") is not None:  # nothing changed on screen: the earlier line simply lasts longer
+                original = by_time.get(f["same_as"])
+                if original and f.get("span"):
+                    original["end"] = max(original["end"], f["span"][1])
                 continue
             parts = [f["scene"]]
             if f.get("on_screen"):
@@ -135,9 +141,10 @@ def build_lines(stream: StreamDir) -> list[dict]:
                 parts.append(f"вебка: {f['facecam']}")
             if f.get("ui_text"):
                 parts.append(f"текст на екрані: {f['ui_text']}")
-            lines.append({"id": f["id"], "start": max(0.0, f["t"] - half), "end": min(duration, f["t"] + half),
-                          "at": f["t"], "kind": "visual", "activity": f.get("activity", "інше"),
-                          "text": " | ".join(parts)})
+            start, end = f["span"] if f.get("span") else (max(0.0, f["t"] - half), min(duration, f["t"] + half))
+            by_time[f["t"]] = {"id": f["id"], "start": start, "end": end, "at": f["t"], "kind": "visual",
+                               "activity": f.get("activity", "інше"), "text": " | ".join(parts)}
+            lines.append(by_time[f["t"]])
     if stream.has("signals.json"):
         signals = stream.read("signals.json")
         for b in signals["bins"]:

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from streamcut import analyze, clip, signals, tracks, vault
+from streamcut import analyze, clip, signals, tracks, vault, visual
 from streamcut.config import StreamDir
 from streamcut.llm import LLMError, extract_json
 from streamcut.transcribe import judge, release, split_on_pauses
@@ -367,3 +367,55 @@ def test_speech_model_is_unloaded_and_an_old_runtime_is_not_fatal(capsys):
 
     release(Old)
     assert "не вдалося вивантажити" in capsys.readouterr().err
+
+
+def quiet_signals(bins, loud_at=()):
+    return {"bin_seconds": 10.0, "chat_lag_seconds": 10.0,
+            "bins": [{"t": i * 10.0, "loud_z": 3.0 if i in loud_at else 0.0} for i in range(bins)]}
+
+
+def test_frames_are_a_sparse_grid_plus_dense_looks_where_something_happened():
+    chat = [{"t": 1235.0}, {"t": 1238.0}, {"t": 2400.0}]  # two messages about one event, one about another
+    frames = visual.plan(3600.0, quiet_signals(360, loud_at={60}), chat, sparse=180, dense=8, budget=60)
+    grid = [f["t"] for f in frames if f["reason"] == "сітка"]
+    assert len(grid) == 20 and grid[0] == 90.0 and grid[1] - grid[0] == 180.0
+    for moment, why in ((1225.0, "чат"), (600.0, "голос"), (2390.0, "чат")):  # chat points 10 s back: reaction lag
+        near = [f for f in frames if abs(f["t"] - moment) <= 20 and f["reason"] == why]
+        assert len(near) >= 3, (moment, why)
+    assert len(frames) <= 60 and [f["t"] for f in frames] == sorted(f["t"] for f in frames)
+
+
+def test_budget_goes_to_the_hottest_windows_first():
+    chat = [{"t": 500.0 + n} for n in range(6)] + [{"t": 3000.0}]  # a busy moment and a lone message
+    frames = visual.plan(3600.0, quiet_signals(360), chat, sparse=600, dense=8, budget=12)
+    dense = [f["t"] for f in frames if f["reason"] != "сітка"]
+    assert dense and all(450 <= t <= 530 for t in dense)  # the lone message did not fit, the busy moment did
+    assert len(frames) <= 12
+
+
+def test_without_signals_the_plan_is_just_the_grid():
+    frames = visual.plan(1000.0, None, None, sparse=100, dense=8, budget=40)
+    assert [f["reason"] for f in frames] == ["сітка"] * 10
+
+
+def test_unchanged_frames_are_not_looked_at_twice():
+    menu, road = np.full(576, 40.0, dtype=np.float32), np.full(576, 120.0, dtype=np.float32)
+    drift = [np.full(576, 40.0 + 3 * n, dtype=np.float32) for n in range(4)]  # each step small, the sum is not
+    assert visual.mark_repeats([menu, menu + 1, menu + 2, road, road]) == [None, 0, 0, None, 3]
+    assert visual.mark_repeats(drift) == [None, 0, None, 2]  # judged against the last frame really looked at
+
+
+def test_each_frame_stands_for_its_surroundings_but_not_for_minutes():
+    assert visual.spans([90.0, 270.0, 274.0, 278.0], 400.0) == [(60.0, 120.0), (240.0, 272.0), (272.0, 276.0), (276.0, 308.0)]
+
+
+def test_repeated_frame_extends_the_earlier_line_in_the_log(tmp_path):
+    stream = StreamDir(tmp_path / "s").ensure()
+    stream.write("stream.json", {"duration": 600.0})
+    stream.write("transcript.json", {"segments": []})
+    stream.write("visual.json", {"frames": [
+        {"id": "v0000", "t": 100.0, "span": [70.0, 130.0], "scene": "меню паузи", "activity": "меню"},
+        {"id": "v0001", "t": 280.0, "span": [250.0, 310.0], "scene": "меню паузи", "activity": "меню", "same_as": 100.0},
+        {"id": "v0002", "t": 460.0, "span": [430.0, 490.0], "scene": "гонка", "activity": "геймплей"}]})
+    lines = analyze.build_lines(stream)
+    assert [(l["id"], l["start"], l["end"]) for l in lines] == [("v0000", 70.0, 310.0), ("v0002", 430.0, 490.0)]

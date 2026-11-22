@@ -46,9 +46,13 @@ def stage(name: str, stream: StreamDir, settings: Settings, args) -> None:
         summary = f"{len(result['peaks'])} сплесків; чат: {chat}"
     elif name == "visual":
         result = visual.describe(stream, settings, vault.known_entities(settings.vault, stream.read("stream.json").get("game")),
-                                 step=getattr(args, "step", None) or visual.STEP)
+                                 sparse=getattr(args, "step", None) or visual.SPARSE,
+                                 dense=getattr(args, "dense", None) or visual.DENSE, budget=getattr(args, "frames", None))
         failed = sum(1 for f in result["frames"] if f.get("error"))
-        summary = f"{len(result['frames'])} кадрів" + (f", не описано {failed}" if failed else "")
+        hot = sum(1 for f in result["frames"] if f["reason"] != "сітка")
+        summary = (f"{result['planned']} кадрів: сітка {result['planned'] - hot}, гарячі місця {hot}; "
+                   f"повторів пропущено {result['repeats']}, описано моделлю {result['described']}"
+                   + (f", не вдалося {failed}" if failed else ""))
     elif name == "analyze":
         result = analyze.analyse(stream, settings, vault.profile_text(settings.vault),
                                  vault.known_entities(settings.vault, stream.read("stream.json").get("game")),
@@ -232,7 +236,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--force", action="store_true")
     p.add_argument("--since", choices=STAGES, help="переробити з цього етапу й далі")
     p.add_argument("--no-visual", action="store_true")
-    p.add_argument("--step", type=float, help="крок між кадрами, с")
+    p.add_argument("--step", type=float, help="крок рідкої сітки кадрів, с (типово 180)")
+    p.add_argument("--dense", type=float, help="крок кадрів у гарячих місцях, с (типово 8)")
+    p.add_argument("--frames", type=int, help="скільки кадрів дозволено на весь стрім (типово один на 90 с)")
     p.add_argument("--budget", type=int, help="розмір частини журналу для моделі, символів")
     p.add_argument("--prompt", help="підказка для розпізнавання: імена, назви, сленг")
     p.set_defaults(func=cmd_run)
@@ -247,6 +253,8 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name, help=f"лише етап {name}")
         p.add_argument("stream")
         p.add_argument("--step", type=float)
+        p.add_argument("--dense", type=float)
+        p.add_argument("--frames", type=int)
         p.add_argument("--budget", type=int)
         p.add_argument("--prompt")
         p.set_defaults(func=cmd_stage)
