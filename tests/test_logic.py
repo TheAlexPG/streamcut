@@ -161,7 +161,7 @@ def test_checkbox_decides_whether_a_stream_joins_the_base(tmp_path):
     stream = make_stream(tmp_path, "2026-11-22 Тест")
     other = make_stream(tmp_path, "2026-11-23 Інший")
     character = tmp_path / "Ігри" / "GTA 6" / "Персонажі" / "Люсія.md"
-    in_game = stream.path / "У грі 2026-11-22.md"
+    in_game = stream.path / "У грі.md"
 
     report = vault.sync(tmp_path)
     assert report["in_base"] == [] and not character.exists() and not (tmp_path / "Ігри").exists()
@@ -171,7 +171,7 @@ def test_checkbox_decides_whether_a_stream_joins_the_base(tmp_path):
     report = vault.sync(tmp_path)
     assert report["in_base"] == ["2026-11-22 Тест"] and report["standalone"] == ["2026-11-23 Інший"]
     assert "[[Ігри/GTA 6/Персонажі/Люсія|Люсія]]" in text_of(in_game)
-    assert "[[" not in text_of(other.path / "У грі 2026-11-23.md")
+    assert "[[" not in text_of(other.path / "У грі.md")
     linked = text_of(character)
     assert "2026-11-22" in linked and "2026-11-23" not in linked and "Lucia" in linked
     assert "та ну" in text_of(tmp_path / "Стрімер.md")
@@ -189,15 +189,15 @@ def test_graph_is_a_tree_of_sections_not_a_star(tmp_path):
     vault.sync(tmp_path)
     note = text_of(stream.note)
     # the stream points at its sections and its game, never at single characters, viewers or moments
-    assert "Моменти стріму 2026-11-22|Моменти]]" in note and "Глядачі стріму 2026-11-22|Глядачі стріму]]" in note
+    assert "/Моменти/Моменти|Моменти]]" in note and "/Глядачі|Глядачі]]" in note
     assert "[[Ігри/GTA 6/GTA 6|GTA 6]]" in note
     assert "Персонажі/Люсія" not in note and "Глядачі/PapaGelu" not in note and "Моменти/M01" not in note
     # a character belongs to its game: character -> game, game -> its characters section -> character
     assert "гра: '[[Ігри/GTA 6/GTA 6|GTA 6]]'" in text_of(tmp_path / "Ігри/GTA 6/Персонажі/Люсія.md")
-    assert "[[Ігри/GTA 6/Персонажі/Люсія|Люсія]]" in text_of(tmp_path / "Ігри/GTA 6/Персонажі/Персонажі — GTA 6.md")
-    assert "Персонажі — GTA 6|Персонажі]]" in text_of(tmp_path / "Ігри/GTA 6/GTA 6.md")
+    assert "[[Ігри/GTA 6/Персонажі/Люсія|Люсія]]" in text_of(tmp_path / "Ігри/GTA 6/Персонажі/Персонажі.md")
+    assert "Ігри/GTA 6/Персонажі/Персонажі|Персонажі]]" in text_of(tmp_path / "Ігри/GTA 6/GTA 6.md")
     # viewers come from the chat log and hang off two roots: the stream's own list and the channel's
-    assert "[[Глядачі/PapaGelu|PapaGelu]] — 2 повідомл." in text_of(stream.path / "Глядачі стріму 2026-11-22.md")
+    assert "[[Глядачі/PapaGelu|PapaGelu]] — 2 повідомл." in text_of(stream.path / "Глядачі.md")
     assert "[[Глядачі/PapaGelu|PapaGelu]]" in text_of(tmp_path / "Глядачі/Глядачі каналу.md")
     assert not (tmp_path / "Персонажі").exists()  # nothing game-scoped lives at the top level
     # a running joke belongs to the channel, and the profile is the root of everything
@@ -333,3 +333,17 @@ def test_game_window_avoids_the_facecam_overlay(tmp_path):
     assert layout["game"]["x"] >= 18 + 448  # the picture-in-picture box is not repeated in the game pane
     (tmp_path / "Стрімер.md").write_text("---\nтип: стрімер\n---\n", encoding="utf-8")
     assert clip.read_layout(S, 1920, 1080)["cam"] is None  # no facecam known: a game-only clip
+
+
+def test_sections_have_plain_names_and_old_dated_ones_are_renamed(tmp_path):
+    stream = make_stream(tmp_path, "2026-11-22 Тест")
+    vault.set_in_base(stream, True)
+    vault.sync(tmp_path)
+    names = sorted(p.name for p in stream.path.rglob("*.md") if vault.read_note(p)[0].get("тип") == "розділ")
+    assert names == ["Глядачі.md", "Моменти.md", "Теми.md", "У грі.md"]
+    # a vault made before the rename: the dated note is moved, not left behind as a duplicate
+    plain, dated = stream.path / "У грі.md", stream.path / "У грі 2026-11-22.md"
+    plain.write_text(text_of(plain).replace("# У грі", "# У грі 2026-11-22") + "моя примітка", encoding="utf-8")
+    plain.rename(dated)
+    vault.sync(tmp_path)
+    assert not dated.exists() and "моя примітка" in text_of(plain) and text_of(plain).splitlines().count("# У грі") == 1

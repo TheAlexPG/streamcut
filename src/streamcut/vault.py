@@ -87,9 +87,12 @@ def link(target: str, label: str | None = None) -> str:
     return f"[[{target}|{label or target.rsplit('/', 1)[-1]}]]"
 
 
-def upsert(path: Path, front: dict, title: str, auto: str, intro: str = "", notes: bool = True) -> None:
+def upsert(path: Path, front: dict, title: str, auto: str, intro: str = "", notes: bool = True,
+           retitle: bool = False) -> None:
     """Create the note or refresh only its generated part and generated properties."""
     old_front, body = read_note(path)
+    if retitle and body.strip():
+        body = re.sub(r"\A# .*$", f"# {title}", body, count=1, flags=re.M)
     if not body.strip():
         body = f"# {title}\n\n" + (f"{intro}\n\n" if intro else "") + f"{AUTO_START}\n{AUTO_END}\n" \
                + (f"\n{NOTES_HEADING}\n\n" if notes else "")
@@ -163,8 +166,11 @@ def stream_view(stream: StreamDir, vault: Path) -> dict:
     return {
         "stream": stream, "rel": rel, "date": date, "headline": title, "game": game,
         "note": f"{rel}/{safe_name(f'{date} {title}')}",
-        "hubs": {"moments": f"{rel}/{MOMENTS_DIR}/Моменти стріму {date}", "clips": f"{rel}/{CLIPS_DIR}/Кліпи стріму {date}",
-                 "viewers": f"{rel}/Глядачі стріму {date}", "game": f"{rel}/У грі {date}", "topics": f"{rel}/Теми стріму {date}"},
+        # section notes carry plain names: each already hangs off its own stream in the graph
+        "hubs": {"moments": f"{rel}/{MOMENTS_DIR}/Моменти", "clips": f"{rel}/{CLIPS_DIR}/Кліпи",
+                 "viewers": f"{rel}/Глядачі", "game": f"{rel}/У грі", "topics": f"{rel}/Теми"},
+        "old_hubs": {"moments": f"{rel}/{MOMENTS_DIR}/Моменти стріму {date}", "clips": f"{rel}/{CLIPS_DIR}/Кліпи стріму {date}",
+                     "viewers": f"{rel}/Глядачі стріму {date}", "game": f"{rel}/У грі {date}", "topics": f"{rel}/Теми стріму {date}"},
         "entities": entities, "viewers": viewers_of(stream), "analysis": analysis, "meta": meta,
     }
 
@@ -221,11 +227,11 @@ def write_stream_notes(stream: StreamDir, vault: Path) -> None:
     if clips:
         sections.append(f"- {link(hubs['clips'], 'Кліпи')} — {sum(len(v) for v in clips.values())}")
     if view["viewers"]:
-        sections.append(f"- {link(hubs['viewers'], 'Глядачі стріму')} — {len(view['viewers'])}")
+        sections.append(f"- {link(hubs['viewers'], 'Глядачі')} — {len(view['viewers'])}")
     if game_entities:
         sections.append(f"- {link(hubs['game'], 'У грі')} — персонажі, місця й місії, що з'явились: {len(game_entities)}")
     if topic_entities:
-        sections.append(f"- {link(hubs['topics'], 'Теми стріму')} — {len(topic_entities)}")
+        sections.append(f"- {link(hubs['topics'], 'Теми')} — {len(topic_entities)}")
     out = [f"> {analysis['summary']}", ""]
     if linked and game_target:
         out += [f"**Гра:** {link(game_target, view['game'])}", ""]
@@ -316,11 +322,14 @@ def write_stream_notes(stream: StreamDir, vault: Path) -> None:
     rows = ["| Оцінка | Час | Вид | Момент |", "|---|---|---|---|"] + [
         f"| {m['score']} | {_span(m['start'], m['end'])} | {m['kind']} | {moment_link(m)} |"
         for m in sorted(analysis["moments"], key=lambda m: -m["score"])]
-    upsert(vault / f"{hubs['moments']}.md" if stream.path.is_relative_to(vault) else stream.moments_dir / f"Моменти стріму {date}.md",
-           {"тип": HUB}, f"Моменти стріму {date}", "\n".join(rows), notes=False)
-
     def hub_path(key: str) -> Path:
-        return vault / f"{hubs[key]}.md" if stream.path.is_relative_to(vault) else stream.path / f"{Path(hubs[key]).name}.md"
+        path = stream.path / f"{hubs[key][len(rel) + 1:]}.md"
+        old = stream.path / f"{view['old_hubs'][key][len(rel) + 1:]}.md"
+        if old.exists() and not path.exists():
+            old.rename(path)  # sections used to carry the stream's date in their names
+        return path
+
+    upsert(hub_path("moments"), {"тип": HUB}, "Моменти", "\n".join(rows), notes=False, retitle=True)
 
     # -- section: clips
     if clips:
@@ -329,14 +338,14 @@ def write_stream_notes(stream: StreamDir, vault: Path) -> None:
             m = by_id.get(moment_id)
             for clip in files:
                 rows += [f"### {clip.stem}", (f"З моменту {moment_link(m)}" if m else ""), "", f"![[{rel}/{CLIPS_DIR}/{clip.name}]]", ""]
-        upsert(hub_path("clips"), {"тип": HUB}, f"Кліпи стріму {date}", "\n".join(rows), notes=False)
+        upsert(hub_path("clips"), {"тип": HUB}, "Кліпи", "\n".join(rows), notes=False, retitle=True)
     # -- section: viewers of this stream
     if view["viewers"]:
         rows = [f"- {link(f'{VIEWERS_DIR}/{safe_name(v['name'])}', v['name']) if linked else v['name']} — "
                 f"{v['messages']} повідомл.: " + "; ".join(f"«{t[:80]}»" for t in v["samples"]) for v in view["viewers"]]
-        upsert(hub_path("viewers"), {"тип": HUB}, f"Глядачі стріму {date}", "\n".join(rows), notes=False)
+        upsert(hub_path("viewers"), {"тип": HUB}, "Глядачі", "\n".join(rows), notes=False, retitle=True)
     # -- sections: what appeared from the game, and channel-wide topics
-    for key, items, name in (("game", game_entities, "У грі"), ("topics", topic_entities, "Теми стріму")):
+    for key, items, name in (("game", game_entities, "У грі"), ("topics", topic_entities, "Теми")):
         path = hub_path(key)
         if not items:
             if path.exists() and not re.sub(r"^# .*$", "", manual_text(read_note(path)[1]), flags=re.M).strip():
@@ -346,7 +355,7 @@ def write_stream_notes(stream: StreamDir, vault: Path) -> None:
         for e in sorted(items, key=lambda e: (e["type"], e["name"])):
             where = ", ".join(_span(a["start"], a["end"]) for a in e["appearances"][:8]) or "лише зі змісту"
             rows.append(f"- {entity(e['name'])} *({e['type']})* — {e['description']} **Де:** {where}")
-        upsert(path, {"тип": HUB}, f"{name} {date}", "\n".join(rows), notes=False)
+        upsert(path, {"тип": HUB}, name, "\n".join(rows), notes=False, retitle=True)
 
 
 # ---------------------------------------------------------------- the shared base
@@ -413,12 +422,13 @@ def sync(vault: Path) -> dict:
     written: set[Path] = set()
     created: list[str] = []
 
-    def write(target: str, front: dict, title: str, auto: str, intro: str = "", notes: bool = True) -> None:
+    def write(target: str, front: dict, title: str, auto: str, intro: str = "", notes: bool = True,
+              retitle: bool = False) -> None:
         path = vault / f"{target}.md"
         _adopt_legacy(vault, path)
         if not path.exists():
             created.append(target)
-        upsert(path, front, title, auto, intro, notes)
+        upsert(path, front, title, auto, intro, notes, retitle)
         written.add(path)
 
     # -- entities, grouped by where they live
@@ -467,9 +477,13 @@ def sync(vault: Path) -> dict:
             members = sorted(info["members"].get(kind, []), key=lambda e: e["name"])
             if not members:
                 continue
-            target = f"{GAMES_DIR}/{game}/{folder}/{folder} — {game}"
-            write(target, {"тип": HUB}, f"{folder} — {game}",
-                  "\n".join(f"- {link(e['target'], e['name'])} — {e['description']}" for e in members), notes=False)
+            target = f"{GAMES_DIR}/{game}/{folder}/{folder}"
+            old = vault / f"{target} — {game}.md"
+            if old.exists() and not (vault / f"{target}.md").exists():
+                old.rename(vault / f"{target}.md")  # the game's name used to be repeated in the section's name
+            write(target, {"тип": HUB}, folder,
+                  "\n".join(f"- {link(e['target'], e['name'])} — {e['description']}" for e in members),
+                  notes=False, retitle=True)
             categories.append(f"- {link(target, folder)} — {len(members)}")
         mentioned = registry.get(f"{GAMES_DIR}/{game}/{game}".lower())
         out = ["## Стріми", ""] + ([f"- {link(v['note'], f'{v['date']} {v['headline']}')}" for v in info["streams"]]

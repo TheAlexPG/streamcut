@@ -10,9 +10,9 @@
 
 ## Світ гри
 
-- [[Ігри/Grand Theft Auto VI/Персонажі/Персонажі — Grand Theft Auto VI|Персонажі]] — 2
-- [[Ігри/Grand Theft Auto VI/Місця/Місця — Grand Theft Auto VI|Місця]] — 3
-- [[Ігри/Grand Theft Auto VI/Місії/Місії — Grand Theft Auto VI|Місії]] — 2
+- [[Ігри/Grand Theft Auto VI/Персонажі/Персонажі|Персонажі]] — 2
+- [[Ігри/Grand Theft Auto VI/Місця/Місця|Місця]] — 3
+- [[Ігри/Grand Theft Auto VI/Місії/Місії|Місії]] — 2
 %%streamcut:end%%
 
 ## Нотатки
