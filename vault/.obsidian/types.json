@@ -1,0 +1,10 @@
+{
+  "types": {
+    "в_базі": "checkbox",
+    "aliases": "aliases",
+    "початок": "number",
+    "кінець": "number",
+    "оцінка": "number",
+    "моментів": "number"
+  }
+}
