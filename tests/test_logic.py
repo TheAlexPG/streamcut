@@ -419,3 +419,22 @@ def test_repeated_frame_extends_the_earlier_line_in_the_log(tmp_path):
         {"id": "v0002", "t": 460.0, "span": [430.0, 490.0], "scene": "гонка", "activity": "геймплей"}]})
     lines = analyze.build_lines(stream)
     assert [(l["id"], l["start"], l["end"]) for l in lines] == [("v0000", 70.0, 310.0), ("v0002", 430.0, 490.0)]
+
+
+def test_places_named_by_the_text_pass_are_looked_at_before_chat_spots():
+    chat = [{"t": 3000.0 + n} for n in range(6)]  # a busy chat moment
+    text = [{"start": 1000.0, "end": 1030.0, "heat": 5}, {"start": 2000.0, "end": 2010.0, "heat": 2}]
+    frames = visual.plan(3600.0, quiet_signals(360), chat, sparse=600, dense=8, budget=6 + 5 + 3, candidates=text)
+    by_text = [f["t"] for f in frames if f["reason"] == "текст"]
+    assert [t for t in by_text if 990 <= t <= 1040] == [996.0, 1005.5, 1015.0, 1024.5, 1034.0]  # lead-in to tail
+    assert len([t for t in by_text if 1990 <= t <= 2020]) == 3  # a short place still gets three looks
+    assert not [f for f in frames if f["reason"] == "чат"]  # the budget ran out before the chat spot
+
+
+def test_text_only_log_has_no_frame_lines(tmp_path):
+    stream = StreamDir(tmp_path / "s").ensure()
+    stream.write("stream.json", {"duration": 600.0})
+    stream.write("transcript.json", {"segments": [{"id": "s0000", "start": 10.0, "end": 12.0, "text": "та ну"}]})
+    stream.write("visual.json", {"step": 20, "frames": [{"id": "v0000", "t": 10.0, "scene": "гонка"}]})
+    assert [l["kind"] for l in analyze.build_lines(stream)] == ["visual", "speech"]
+    assert [l["kind"] for l in analyze.build_lines(stream, with_visual=False)] == ["speech"]

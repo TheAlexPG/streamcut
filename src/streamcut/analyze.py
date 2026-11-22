@@ -116,13 +116,13 @@ REDUCE_PROMPT = """Запис стріму розібрано частинами
 
 # ---------------------------------------------------------------- the log
 
-def build_lines(stream: StreamDir) -> list[dict]:
+def build_lines(stream: StreamDir, with_visual: bool = True) -> list[dict]:
     duration = stream.read("stream.json")["duration"]
     lines: list[dict] = []
     for seg in stream.read("transcript.json")["segments"]:
         lines.append({"id": seg["id"], "start": seg["start"], "end": seg["end"], "kind": "speech",
                       "uncertain": bool(seg.get("uncertain")), "text": seg["text"]})
-    if stream.has("visual.json"):
+    if with_visual and stream.has("visual.json"):
         visual = stream.read("visual.json")
         half = visual.get("step", 0) / 2  # older files: evenly spaced frames without their own span
         by_time: dict[float, dict] = {}
@@ -305,6 +305,49 @@ def final_score(scores: dict, sig: dict) -> int:
     base = sum(min(10.0, max(0.0, v)) for v in values) / 4 * 10
     bonus = min(10.0, 3 * max(0.0, sig["loud_z"] - 1)) + min(10.0, 3 * max(0.0, sig["chat_z"] - 1))
     return int(round(min(100.0, base * 0.8 + bonus)))
+
+
+# ---------------------------------------------------------------- scouting: where to look
+
+SCOUT_PROMPT = """У цьому журналі лише мова стрімера і чат: на картинку ще ніхто не дивився. Твоя задача — підказати, куди подивитися.
+Познач місця, де, судячи з тексту, відбувається щось варте уваги: емоційна реакція, сміх, лайка від несподіванки, перемога чи провал, суперечка або жарт із чатом, історія, щось дивне чи нове в грі. На ці місця потім подивляться кадри з екрана.
+Краще позначити зайве, ніж пропустити. Рівна розмова ні про що і мовчання — не позначай.
+
+Поверни JSON: {{"spots": [{{"from_id": "...", "to_id": "...", "why": "що тут, кілька слів", "heat": 1-5}}]}}
+Не більше {limit} місць; кожне — до хвилини; heat 5 — найяскравіше."""
+SPOT_MAX_SECONDS = 90.0
+
+
+def scout(stream: StreamDir, settings: Settings, profile: str | None = None,
+          known_entities: list[dict] | None = None, budget: int | None = None) -> dict:
+    """Read the words before looking at any picture, and mark the stretches worth looking at.
+    Describing frames is the slow part of the whole breakdown; this tells it where to spend."""
+    meta = stream.read("stream.json")
+    lines = build_lines(stream, with_visual=False)
+    index = TimeIndex(lines, meta["duration"])
+    context = _context(meta, profile, known_entities)
+    llm = LLM(settings)
+    llm.ensure_loaded(settings.text_model)
+    spots, rejected = [], 0
+    for part in chunk(lines, budget or LOG_BUDGET_CHARS):
+        minutes = (part[-1]["end"] - part[0]["start"]) / 60
+        prompt = PREFIX.format(context=context, rules=RULES, log=render(part)) \
+            + SCOUT_PROMPT.format(limit=max(5, int(minutes / 2)))
+        for item in _ask(llm, settings, prompt, "пошук цікавих місць у тексті").get("spots") or []:
+            span = index.resolve(item.get("from_id"), item.get("to_id")) if isinstance(item, dict) else None
+            if span is None:
+                rejected += 1
+                continue
+            try:
+                heat = min(5, max(1, int(item.get("heat") or 1)))
+            except (TypeError, ValueError):
+                heat = 1
+            spots.append({"start": span[0], "end": round(min(span[1], span[0] + SPOT_MAX_SECONDS), 2),
+                          "why": str(item.get("why") or "").strip(), "heat": heat})
+    result = {"schema_version": 1, "model": settings.text_model, "rejected": rejected,
+              "spots": sorted(spots, key=lambda x: x["start"])}
+    stream.write("candidates.json", result)
+    return result
 
 
 # ---------------------------------------------------------------- the passes

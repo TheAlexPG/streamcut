@@ -6,8 +6,9 @@ Describing a frame costs about ten seconds, so frames are chosen, not taken blin
 
 - a sparse grid over the whole stream (every few minutes) keeps the overall course
   of events and makes search work everywhere;
-- dense frames (every few seconds) go where something happened: the streamer's
-  voice jumped, or viewers wrote in chat. A fixed budget goes to the hottest windows first;
+- dense frames (every few seconds) go where something happened. First the places a
+  text-only pass picked from what was said (candidates.json), then the spots where the
+  streamer's voice jumped or viewers wrote in chat. A fixed budget, hottest first;
 - a frame that looks the same as the one before it (a menu, a pause, a straight
   road) is not sent to the model again: it takes the previous description.
 """
@@ -27,7 +28,8 @@ from .llm import LLM, LLMError, image_part
 
 SPARSE = 180.0  # seconds between grid frames
 DENSE = 8.0  # seconds between frames inside a hot window
-SECONDS_PER_FRAME = 90.0  # the budget: on average one frame per this many seconds of stream
+SECONDS_PER_FRAME = 60.0  # the budget: on average one frame per this many seconds of stream
+PER_CANDIDATE = (3, 6)  # frames spread over one place the text pass pointed at
 MIN_BUDGET = 40
 SAME_FRAME = 4.0  # mean brightness difference (0-255) of 32x18 thumbnails below which two frames are "the same"
 LEAD_FRAMES, TAIL_FRAMES = 2, 1  # around a hot spot: two frames before it, one on it, one after
@@ -78,7 +80,7 @@ def hot_spots(signals: dict | None, chat: list[dict] | None) -> list[dict]:
 
 
 def plan(duration: float, signals: dict | None = None, chat: list[dict] | None = None, sparse: float = SPARSE,
-         dense: float = DENSE, budget: int | None = None) -> list[dict]:
+         dense: float = DENSE, budget: int | None = None, candidates: list[dict] | None = None) -> list[dict]:
     """The frames to look at: [{t, reason}], in time order."""
     budget = budget or max(MIN_BUDGET, int(duration / SECONDS_PER_FRAME))
     chosen: dict[float, str] = {}
@@ -86,6 +88,16 @@ def plan(duration: float, signals: dict | None = None, chat: list[dict] | None =
     while t < duration and len(chosen) < budget:
         chosen[round(t, 1)] = "сітка"
         t += sparse
+    for place in sorted(candidates or [], key=lambda c: -c.get("heat", 1)):
+        # what the words pointed at, seen from just before it starts to just after it ends
+        first, last = max(0.0, place["start"] - dense / 2), min(duration - 0.1, place["end"] + dense / 2)
+        count = int(min(PER_CANDIDATE[1], max(PER_CANDIDATE[0], round((last - first) / dense))))
+        around = [round(first + (last - first) * k / (count - 1), 1) for k in range(count)]
+        fresh = [x for x in around if all(abs(x - y) >= dense / 2 for y in chosen)]
+        if len(chosen) + len(fresh) > budget:
+            continue
+        for x in fresh:
+            chosen[x] = "текст"
     for spot in hot_spots(signals, chat):
         # the lead-up, the thing itself, and what came right after
         around = [round(spot["t"] + k * dense, 1) for k in (-LEAD_FRAMES, *range(1 - LEAD_FRAMES, TAIL_FRAMES + 1))]
@@ -142,7 +154,8 @@ def describe(stream: StreamDir, settings: Settings, known_entities: list[dict] |
     segments = stream.read("transcript.json")["segments"] if stream.has("transcript.json") else []
     signals = stream.read("signals.json") if stream.has("signals.json") else None
     chat = stream.read("chat.json") if stream.has("chat.json") else None
-    frames = plan(meta["duration"], signals, chat, sparse, dense, budget)
+    candidates = stream.read("candidates.json")["spots"] if stream.has("candidates.json") else None
+    frames = plan(meta["duration"], signals, chat, sparse, dense, budget, candidates)
     for frame, span in zip(frames, spans([f["t"] for f in frames], meta["duration"])):
         frame["span"] = list(span)
         frame["file"] = f"frames/f{int(round(frame['t'] * 10)):07d}.jpg"

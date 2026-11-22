@@ -12,9 +12,9 @@ from . import analyze, signals, tracks, transcribe, vault, visual
 from .config import STREAMS_DIR, Settings, StreamDir, fmt_time
 from .llm import LLMError
 
-STAGES = ["tracks", "transcribe", "signals", "visual", "analyze", "notes"]
+STAGES = ["tracks", "transcribe", "signals", "scout", "visual", "analyze", "notes"]
 OUTPUTS = {"tracks": "tracks.json", "transcribe": "transcript.json", "signals": "signals.json",
-           "visual": "visual.json", "analyze": "analysis.json"}
+           "scout": "candidates.json", "visual": "visual.json", "analyze": "analysis.json"}
 
 
 def resolve_stream(settings: Settings, ref: str) -> StreamDir:
@@ -44,13 +44,22 @@ def stage(name: str, stream: StreamDir, settings: Settings, args) -> None:
         result = signals.build(stream)
         chat = f"{result['chat_messages']} повідомлень" + ("" if result["chat_usable"] else " (замало, не враховую)")
         summary = f"{len(result['peaks'])} сплесків; чат: {chat}"
+    elif name == "scout":
+        result = analyze.scout(stream, settings, vault.profile_text(settings.vault),
+                               vault.known_entities(settings.vault, stream.read("stream.json").get("game")),
+                               budget=getattr(args, "budget", None))
+        hot = sum(1 for x in result["spots"] if x["heat"] >= 4)
+        summary = f"{len(result['spots'])} місць за текстом, з них яскравих {hot}" \
+                  + (f"; відкинуто {result['rejected']}" if result["rejected"] else "")
     elif name == "visual":
         result = visual.describe(stream, settings, vault.known_entities(settings.vault, stream.read("stream.json").get("game")),
                                  sparse=getattr(args, "step", None) or visual.SPARSE,
                                  dense=getattr(args, "dense", None) or visual.DENSE, budget=getattr(args, "frames", None))
         failed = sum(1 for f in result["frames"] if f.get("error"))
         hot = sum(1 for f in result["frames"] if f["reason"] != "сітка")
-        summary = (f"{result['planned']} кадрів: сітка {result['planned'] - hot}, гарячі місця {hot}; "
+        by_text = sum(1 for f in result["frames"] if f["reason"] == "текст")
+        summary = (f"{result['planned']} кадрів: сітка {result['planned'] - hot}, за текстом {by_text}, "
+                   f"за чатом і голосом {hot - by_text}; "
                    f"повторів пропущено {result['repeats']}, описано моделлю {result['described']}"
                    + (f", не вдалося {failed}" if failed else ""))
     elif name == "analyze":
