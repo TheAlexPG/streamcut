@@ -71,6 +71,10 @@ class LLM:
                     raise LLMError(f"{method} {path} -> HTTP {exc.code}: {detail}") from exc
             except urllib.error.URLError as exc:
                 raise LLMError(f"model server unreachable at {self.url}: {exc.reason}") from exc
+            except TimeoutError as exc:
+                # no answer within the limit: the GPU is busy with something else (speech
+                # recognition, another request). Asking again would only queue behind it.
+                raise LLMError(f"{method} {path}: no answer in {timeout:.0f} s, the model server is busy") from exc
             time.sleep(RETRY_WAIT * (attempt + 1))
         raise AssertionError("unreachable")
 
