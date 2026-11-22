@@ -1,0 +1,16 @@
+{
+ "schema_version": 1,
+ "title": "GTA 6",
+ "date": "2026-11-22",
+ "channel": "neohomka",
+ "game": "Grand Theft Auto VI",
+ "source": "data/source.mp4",
+ "duration": 24746.932334,
+ "video": {
+  "width": 1920,
+  "height": 1080,
+  "fps": 59.994
+ },
+ "audio_tracks": 1,
+ "twitch_vod": "2937062123"
+}
