@@ -98,7 +98,7 @@ class LLM:
         reply = self._request("POST", "/chat/completions", {
             "model": model, "messages": messages, "max_tokens": max_tokens,
             "temperature": temperature, "reasoning_effort": effort, "stream": False,
-        }, timeout=max(900.0, max_tokens / 20))  # a longer answer is allowed proportionally longer to arrive
+        }, timeout=max(1800.0, max_tokens / 10))  # generous: the card is often shared with other work, or a game
         try:
             choice = reply["choices"][0]
         except (KeyError, IndexError) as exc:
