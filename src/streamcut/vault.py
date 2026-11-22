@@ -556,7 +556,8 @@ def sync(vault: Path) -> dict:
                              or ["Ще немає стрімів у базі."]) + ["", "## Спостереження зі стрімів", ""]
     for view in views:
         notes = view["analysis"].get("streamer_notes") or {}
-        rows = [f"- фраза: «{c['text']}»" + (f" ({fmt_time(c['at'])})" if c.get("at") is not None else "")
+        rows = [f"- фраза: «{c['text']}»" + (f" — {c['said']} разів" if c.get("said") else "")
+                + (f" ({fmt_time(c['at'])})" if c.get("at") is not None else "")
                 for c in notes.get("catchphrases") or []]
         rows += [f"- прикол: {j['text']}" + (f" ({fmt_time(j['at'])})" if j.get("at") is not None else "")
                  for j in notes.get("running_jokes") or []]

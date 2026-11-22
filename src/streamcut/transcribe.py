@@ -48,7 +48,8 @@ def release(model) -> None:
 
 
 # phrases Whisper is known to invent over music or silence
-INVENTED = re.compile(r"дякую за перегляд|субтитр|підписуйтес|продовження буде|до нових зустрічей", re.I)
+INVENTED = re.compile(r"дякую за перегляд|субтитр|підписуйтес|продовження буде|до нових зустрічей"
+                      r"|(?:звучить|грає|лунає) музика", re.I)
 
 
 def judge(text: str, logprob: float, no_speech: float, previous: str | None) -> str:

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from .config import Settings, StreamDir, fmt_time
 from .llm import LLM, LLMError
+from .transcribe import INVENTED
 
 LOG_BUDGET_CHARS = int(os.environ.get("STREAMCUT_LOG_BUDGET", "110000"))
 PAD_BEFORE, PAD_AFTER = 0.2, 0.4
@@ -242,6 +243,39 @@ def _matches(alias: str, text: str) -> bool:
     words = [_stem(w) for w in re.findall(r"[\w'’-]+", text.lower())]
     needed = [_stem(w) for w in re.findall(r"[\w'’-]+", alias.lower())]
     return bool(needed) and all(any(w.startswith(n) for w in words) for n in needed)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[\w'’]+", text.lower())
+
+
+def tidy_notes(notes: dict, lines: list[dict], keep: int = 5) -> dict:
+    """What the parts of a long stream said about the streamer, made into one short list.
+
+    Each part judges "he keeps saying this" from its own hour or two, so the claim is checked
+    against the whole transcript: a catchphrase is at least two words that he really said
+    more than once. Habits noted by several parts in different words are kept once.
+    """
+    spoken = [" " + " ".join(_words(l["text"])) + " " for l in lines if l["kind"] == "speech" and not l.get("uncertain")]
+    phrases: dict[str, dict] = {}
+    for item in notes.get("catchphrases") or []:
+        words = _words(item["text"])
+        said = sum(1 for s in spoken if f" {' '.join(words)} " in s)
+        if INVENTED.search(item["text"]):  # the recogniser's own stock phrase, not his
+            continue
+        if len(words) >= 2 and said >= 2 and " ".join(words) not in phrases:
+            phrases[" ".join(words)] = {**item, "said": said}
+    jokes: dict[str, dict] = {}
+    for item in notes.get("running_jokes") or []:
+        jokes.setdefault(" ".join(_words(item["text"])), item)
+    habits: list[tuple[set[str], str]] = []
+    for habit in notes.get("habits") or []:
+        stems = {_stem(w) for w in _words(habit) if len(w) > 3}
+        if stems and not any(len(stems & seen) * 2 >= min(len(stems), len(seen)) for seen, _ in habits):
+            habits.append((stems, habit))
+    return {"catchphrases": sorted(phrases.values(), key=lambda p: -p["said"])[:keep],
+            "humor": notes.get("humor"), "habits": [h for _, h in habits][:keep + 1],
+            "running_jokes": list(jokes.values())[:keep + 3]}
 
 
 SOURCES = {"speech": "мова", "visual": "кадр", "chat": "чат"}
@@ -490,6 +524,7 @@ def analyse(stream: StreamDir, settings: Settings, profile: str | None = None,
                     notes[key].append({"text": text.strip(), "at": span[0] if span else None})
         notes["habits"] += [str(h).strip() for h in sn.get("habits") or [] if str(h).strip()]
         notes["humor"] = notes["humor"] or (sn.get("humor") or None)
+    notes = tidy_notes(notes, lines)
 
     def entities_in(start: float, end: float, named: list[str]) -> list[str]:
         """A moment is tagged only with entities from this stream's list (so links always

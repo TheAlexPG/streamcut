@@ -512,3 +512,20 @@ def test_thinking_aloud_inside_the_answer_is_not_an_answer(monkeypatch):
     llm, seen = _scripted(monkeypatch, [("length", aloud, ""), ("stop", '<think>так</think>{"a": 1}', "")])
     assert llm.chat("m", [], effort="low", max_tokens=8000) == '{"a": 1}'
     assert seen == [("low", 8000), ("minimal", 8000)]
+
+
+def test_streamer_notes_from_several_parts_become_one_short_list():
+    lines = [{"kind": "speech", "text": t} for t in
+             ["Ну це абсолютне кіно!", "Дякую.", "Оце так, абсолютне кіно", "Дякую", "дай зберегти гру", "Дякую"]]
+    lines += [{"kind": "speech", "text": "Звучить музика."}] * 3  # the recogniser captions game music, confidently
+    notes = analyze.tidy_notes({
+        "catchphrases": [{"text": "Дякую", "at": 1.0}, {"text": "абсолютне кіно", "at": 2.0}, {"text": "Абсолютне кіно!", "at": 9.0},
+                         {"text": "дай зберегти гру", "at": 3.0}, {"text": "Звучить музика.", "at": 4.0}, {"text": "звучить музика", "at": 7.0}],
+        "humor": "самоіронія",
+        "habits": ["читає повідомлення чату вголос і реагує на них", "читає чат уголос, реагує", "коментує графіку під час їзди"],
+        "running_jokes": [{"text": "Різдвяна серія", "at": 5.0}, {"text": "різдвяна серія", "at": 6.0}],
+    }, lines)
+    # one word is not a catchphrase, said once is not one either, and neither is a mishearing
+    assert [(c["text"], c["said"]) for c in notes["catchphrases"]] == [("абсолютне кіно", 2)]
+    assert notes["habits"] == ["читає повідомлення чату вголос і реагує на них", "коментує графіку під час їзди"]
+    assert [j["at"] for j in notes["running_jokes"]] == [5.0]
