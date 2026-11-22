@@ -34,6 +34,19 @@ def load_model(name: str):
         return WhisperModel(name, device="cpu", compute_type="int8"), "cpu"
 
 
+def release(model) -> None:
+    """Hand the video memory back the moment recognition is done.
+
+    The next stages run a vision-language model on the same card, and in one `run`
+    process the Whisper weights (about 3 GB) would otherwise sit there until the very
+    end, pushing that model into slow shared memory.
+    """
+    try:
+        model.model.unload_model()
+    except (AttributeError, RuntimeError) as exc:  # an older runtime without unloading: not fatal
+        print(f"не вдалося вивантажити модель розпізнавання: {exc}", file=sys.stderr)
+
+
 # phrases Whisper is known to invent over music or silence
 INVENTED = re.compile(r"дякую за перегляд|субтитр|підписуйтес|продовження буде|до нових зустрічей", re.I)
 
@@ -119,6 +132,7 @@ def transcribe(stream: StreamDir, settings: Settings, prompt: str | None = None)
                 "uncertain": verdict == "uncertain",
                 "words": phrase,
             })
+    release(model)
     result = {
         "schema_version": 1,
         "model": settings.whisper_model,

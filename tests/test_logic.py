@@ -4,7 +4,7 @@ import pytest
 from streamcut import analyze, clip, signals, tracks, vault
 from streamcut.config import StreamDir
 from streamcut.llm import LLMError, extract_json
-from streamcut.transcribe import judge, split_on_pauses
+from streamcut.transcribe import judge, release, split_on_pauses
 
 
 def word(text, start, end):
@@ -347,3 +347,23 @@ def test_sections_have_plain_names_and_old_dated_ones_are_renamed(tmp_path):
     plain.rename(dated)
     vault.sync(tmp_path)
     assert not dated.exists() and "моя примітка" in text_of(plain) and text_of(plain).splitlines().count("# У грі") == 1
+
+
+def test_speech_model_is_unloaded_and_an_old_runtime_is_not_fatal(capsys):
+    class Engine:
+        loaded = True
+
+        def unload_model(self):
+            self.loaded = False
+
+    class Model:
+        model = Engine()
+
+    release(Model)
+    assert Model.model.loaded is False
+
+    class Old:  # a runtime that cannot unload: recognition must still finish
+        model = object()
+
+    release(Old)
+    assert "не вдалося вивантажити" in capsys.readouterr().err
