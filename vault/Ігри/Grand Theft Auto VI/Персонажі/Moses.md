@@ -1,6 +1,7 @@
 ---
 тип: персонаж
-aliases: []
+aliases:
+- Moses Watkin
 гра: '[[Ігри/Grand Theft Auto VI/Grand Theft Auto VI|Grand Theft Auto VI]]'
 ---
 # Moses

@@ -185,6 +185,23 @@ def cmd_base(args, settings: Settings) -> None:
     cmd_sync(args, settings)
 
 
+def cmd_merge(args, settings: Settings) -> None:
+    try:
+        report = vault.merge_entities(settings.vault, args.source, args.into)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+    if not report["found"]:
+        raise SystemExit(f"Сутність «{args.source}» не знайдено ні в розборах, ні серед нотаток.")
+    print(f"«{args.source}» → {', '.join(args.into)}. Розборів змінено: {len(report['streams'])}.")
+    for path in report["removed"]:
+        print(f"  нотатку прибрано: {path}")
+    for path in report["kept"]:
+        print(f"  нотатку лишено, бо в ній є твій текст: {path} — перенеси його і видали її сам")
+    if report["loose_aliases"]:
+        print("  псевдоніми, які нікому не приписано (допиши в `aliases` потрібної нотатки): "
+              + ", ".join(report["loose_aliases"]))
+
+
 def cmd_title(args, settings: Settings) -> None:
     stream = resolve_stream(settings, args.stream)
     meta = stream.read("stream.json")
@@ -293,6 +310,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("stream")
     p.add_argument("text", nargs="?")
     p.set_defaults(func=cmd_title)
+
+    p = sub.add_parser("merge", help="влити сутність-дубль в іншу (або розділити пару між кількома)")
+    p.add_argument("source", help="дубль, який зникне: \"Moses Watkin\"")
+    p.add_argument("into", nargs="+", help="куди влити: Moses; для пари — кілька: Jason Lucia")
+    p.set_defaults(func=cmd_merge)
 
     p = sub.add_parser("sync", help="перебудувати зв'язки бази за галками")
     p.set_defaults(func=cmd_sync)

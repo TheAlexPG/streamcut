@@ -2,6 +2,8 @@
 name = "streamcut"
 version = "0.1.0"
 description = "Decompose stream recordings into a queryable map (chapters, moments, entities) for an editing agent"
+readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "faster-whisper>=1.1",

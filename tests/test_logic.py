@@ -607,3 +607,61 @@ def test_caption_groups_never_share_the_screen():
     groups = clip.group_words(words, 30.0)
     assert len(groups) >= 3
     assert all(a["end"] <= b["start"] for a, b in zip(groups, groups[1:]))
+
+
+def _stream_with(vault_dir, name, entities, moments):
+    stream = StreamDir(vault_dir / "Стріми" / name).ensure()
+    stream.write("stream.json", {"title": name, "date": "2026-11-22", "channel": "c", "game": "GTA VI", "duration": 600.0})
+    stream.write("transcript.json", {"segments": []})
+    stream.write("analysis.json", {"headline": name, "summary": "", "game": "GTA VI", "chapters": [], "arc": [],
+                                   "entities": entities, "moments": moments, "ideas": [], "streamer_notes": {}, "rejected": []})
+    vault.write_stream_notes(stream, vault_dir)
+    vault.set_in_base(stream, True)
+    return stream
+
+
+def _moment(n, entities):
+    return {"id": f"M{n:02d}", "title": f"момент {n}", "kind": "смішне", "start": 10.0 * n, "end": 10.0 * n + 5, "duration": 5.0,
+            "why": "", "hook": "", "quote": None, "entities": entities,
+            "scores": {"hook": 5, "emotion": 5, "payoff": 5, "standalone": 5},
+            "signals": {"loud_z": 0.0, "chat_z": 0.0, "chat": 0}, "score": 50}
+
+
+def _entity(name, spans, aliases=()):
+    return {"name": name, "type": "персонаж", "aliases": list(aliases), "description": f"опис {name}",
+            "appearances": [{"start": a, "end": b, "sources": ["мова"]} for a, b in spans]}
+
+
+def test_a_duplicate_entity_is_folded_into_the_right_one(tmp_path):
+    stream = _stream_with(tmp_path, "s1", [_entity("Moses", [(10, 20)]), _entity("Moses Watkin", [(10, 20), (40, 50)], ["Мозес"])],
+                          [_moment(1, ["Moses Watkin"]), _moment(2, ["Moses", "Moses Watkin"])])
+    vault.sync(tmp_path)
+    folder = tmp_path / "Ігри" / "GTA VI" / "Персонажі"
+    assert (folder / "Moses Watkin.md").exists()
+    report = vault.merge_entities(tmp_path, "moses watkin", ["Moses"])
+    analysis = stream.read("analysis.json")
+    assert [e["name"] for e in analysis["entities"]] == ["Moses"]
+    assert [(a["start"], a["end"]) for a in analysis["entities"][0]["appearances"]] == [(10, 20), (40, 50)]
+    assert analysis["entities"][0]["aliases"] == ["Moses Watkin", "Мозес"]  # still found by the old name
+    assert [m["entities"] for m in analysis["moments"]] == [["Moses"], ["Moses"]]
+    assert report["removed"] == ["Ігри/GTA VI/Персонажі/Moses Watkin.md"] and not (folder / "Moses Watkin.md").exists()
+    assert vault.read_note(folder / "Moses.md")[0]["aliases"] == ["Moses Watkin", "Мозес"]
+
+
+def test_a_pair_recorded_as_one_is_split_between_its_members(tmp_path):
+    stream = _stream_with(tmp_path, "s1", [_entity("Jason & Lucia", [(10, 20)], ["Лусія", "Джей"]),
+                                           _entity("Lucia", [(30, 40)], ["Jason & Lucia", "Луїшка"])],
+                          [_moment(1, ["Jason & Lucia"])])
+    vault.sync(tmp_path)
+    pair = tmp_path / "Ігри" / "GTA VI" / "Персонажі" / "Jason & Lucia.md"
+    pair.write_text(pair.read_text(encoding="utf-8") + "\nЦе я дописав сам.\n", encoding="utf-8")
+    report = vault.merge_entities(tmp_path, "Jason & Lucia", ["Jason", "Lucia"])
+    analysis = stream.read("analysis.json")
+    by_name = {e["name"]: e for e in analysis["entities"]}
+    assert sorted(by_name) == ["Jason", "Lucia"]
+    assert [(a["start"], a["end"]) for a in by_name["Lucia"]["appearances"]] == [(10, 20), (30, 40)]
+    assert by_name["Lucia"]["aliases"] == ["Луїшка"] and by_name["Jason"]["aliases"] == []
+    assert analysis["moments"][0]["entities"] == ["Jason", "Lucia"]
+    assert report["loose_aliases"] == ["Джей", "Лусія"]  # whose they are is the owner's call
+    assert report["kept"] == ["Ігри/GTA VI/Персонажі/Jason & Lucia.md"] and pair.exists()  # the owner's text is not thrown away
+    assert vault.read_note(pair.with_name("Lucia.md"))[0]["aliases"] == ["Луїшка"]  # the note no longer answers to the pair's name

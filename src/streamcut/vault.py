@@ -397,6 +397,92 @@ def known_entities(vault: Path, game: str | None = None) -> list[dict]:
     return out
 
 
+def merge_entities(vault: Path, source: str, targets: list[str]) -> dict:
+    """Fold a duplicate entity into the right one, in every stream's breakdown.
+
+    One target: "Moses Watkin" into "Moses" — its appearances, moments and names move over,
+    and the old name stays as an alias, so later streams and `find` still recognise it.
+    Several targets: a pair recorded as one ("Jason & Lucia") is split between its members;
+    its other names cannot be told apart automatically and are only reported.
+    The duplicate's note is removed unless its owner wrote something in it.
+    """
+    key = source.strip().lower()
+    targets = [t.strip() for t in targets if t.strip()]
+    if not targets or key in {t.lower() for t in targets}:
+        raise ValueError("треба назвати сутність-дубль і хоча б одну іншу, в яку її влити")
+    report = {"streams": [], "removed": [], "kept": [], "loose_aliases": set(), "found": False}
+
+    def is_generated(text: str) -> bool:
+        return not re.sub(r"^#+ .*$", "", text, flags=re.M).strip()
+
+    for stream in all_streams(vault):
+        analysis = stream.read("analysis.json")
+        old = next((e for e in analysis["entities"] if e["name"].lower() == key), None)
+        names = list(targets)
+        touched = False
+        if old:
+            report["found"] = True
+            analysis["entities"].remove(old)
+            for n, name in enumerate(targets):
+                into = next((e for e in analysis["entities"] if e["name"].lower() == name.lower()), None)
+                if into is None:
+                    into = {**old, "name": name, "aliases": [], "appearances": []}
+                    analysis["entities"].append(into)
+                names[n] = into["name"]
+                seen = {(a["start"], a["end"]) for a in into["appearances"]}
+                into["appearances"] = sorted(into["appearances"] + [a for a in old["appearances"]
+                                                                    if (a["start"], a["end"]) not in seen],
+                                             key=lambda a: a["start"])
+                if len(targets) == 1:
+                    into["aliases"] = sorted({*(into.get("aliases") or []), old["name"], *(old.get("aliases") or [])}
+                                             - {into["name"]})
+                else:  # the pair's own name is not another name for one of its members
+                    into["aliases"] = [a for a in into.get("aliases") or [] if a.lower() != key]
+            if len(targets) > 1:
+                report["loose_aliases"] |= {a for a in old.get("aliases") or [] if a.lower() != key}
+            touched = True
+        for moment in analysis["moments"]:
+            if any(n.lower() == key for n in moment["entities"]):
+                rest = [n for n in moment["entities"] if n.lower() != key]
+                moment["entities"] = rest + [n for n in names if n not in rest]
+                touched = True
+        if touched:
+            stream.write("analysis.json", analysis)
+            report["streams"].append(stream.path.name)
+
+    for path in entity_notes(vault):
+        front, body = read_note(path)
+        if path.stem.lower() != safe_name(source).lower() or front.get("тип") == "глядач":
+            continue
+        report["found"] = True
+        if len(targets) == 1:  # names the owner added by hand move over with everything else
+            target = path.with_name(f"{safe_name(targets[0])}.md")
+            if target.exists():
+                target_front, target_body = read_note(target)
+                target_front["aliases"] = sorted({*(target_front.get("aliases") or []), path.stem,
+                                                  *(front.get("aliases") or [])} - {target.stem})
+                target.write_text(join_note(target_front, target_body), encoding="utf-8")
+        else:
+            report["loose_aliases"] |= set(front.get("aliases") or [])
+        paragraphs = [x for x in manual_text(body).split("\n\n") if not is_generated(x)]
+        if len(paragraphs) <= 1:  # only the description it was created with
+            path.unlink()
+            report["removed"].append(path.relative_to(vault).as_posix())
+        else:
+            report["kept"].append(path.relative_to(vault).as_posix())
+    if len(targets) > 1:  # in the members' notes too, the pair's name is nobody's other name
+        for path in entity_notes(vault):
+            front, body = read_note(path)
+            kept = [a for a in front.get("aliases") or [] if str(a).lower() != key]
+            if path.stem.lower() in {safe_name(t).lower() for t in targets} and kept != (front.get("aliases") or []):
+                path.write_text(join_note({**front, "aliases": kept}, body), encoding="utf-8")
+                report["found"] = True
+    report["loose_aliases"] = sorted(report["loose_aliases"] - {source.strip()})
+    if report["found"]:
+        sync(vault)
+    return report
+
+
 def profile_text(vault: Path) -> str | None:
     path = vault / PROFILE_NOTE
     return (manual_text(read_note(path)[1]) or None) if path.exists() else None
